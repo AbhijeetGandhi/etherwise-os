@@ -785,6 +785,8 @@ clients:
       team_id: T01FJJNP2F6
     billing:
       canonical: The Cradle Company
+    emails:
+      - thecradlecompany.com
   -
     id: phonicflow
     name: PhonicFlow
