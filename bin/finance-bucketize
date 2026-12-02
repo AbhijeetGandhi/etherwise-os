@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import config, db  # noqa: E402
 from modules.finance import pnl, accrual, bank_splits, payroll_tax, salary_lines  # noqa: E402
-from modules.finance import globaltize_mail, paypal_mail  # noqa: E402
+from modules.finance import globaltize_mail, paypal_mail, razorpay_mail  # noqa: E402
 
 REPORT = Path(__file__).resolve().parents[2] / "reports" / "finance-bucketize.md"
 
@@ -79,6 +79,14 @@ def run(apply: bool) -> dict:
         paypal = paypal_mail.pair_landings(conn, apply=apply)
         if apply:
             conn.commit()
+    # AND the rupee settlement of a Razorpay sale (2026-12-02), the same way:
+    # the merchant's "Payment successful" mail is the revenue; the bank credit
+    # naming the gateway is paired here, and the fee it reveals is written
+    # (finance doctor #18).
+    with db.connect(config.DB_PATH) as conn:
+        gateway = razorpay_mail.pair_landings(conn, apply=apply)
+        if apply:
+            conn.commit()
 
     changed = 0
     counts = Counter()
@@ -118,7 +126,9 @@ def run(apply: bool) -> dict:
             "globaltize_landings_paired": len(landings["paired"]),
             "globaltize_in_flight": len(landings["in_flight"]),
             "paypal_landings_paired": len(paypal["paired"]),
-            "paypal_landings_unexplained": len(paypal["unexplained"])}
+            "paypal_landings_unexplained": len(paypal["unexplained"]),
+            "razorpay_settlements_paired": len(gateway["paired"]),
+            "razorpay_settlements_unexplained": len(gateway["unexplained"])}
 
 
 def main() -> int:

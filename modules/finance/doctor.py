@@ -816,6 +816,21 @@ def _check_paypal(conn, today: Optional[str] = None) -> Check:
                    "net_minor": f["net_minor"], "expected_by": f["expected_by"]} for f in flight])
 
 
+def _check_gateway_settlements(conn, today: Optional[str] = None) -> Check:
+    """#18 Razorpay counted once (added 2026-12-02). A client who pays through
+    our checkout is booked from the merchant's "Payment successful" mail; the
+    rupee settlement that follows names the gateway and reads as income until
+    it is paired. The rules live beside the pairing itself, in the mail
+    reader's `doctor()`; this check never calls the gateway, it reads the ledger."""
+    from modules.finance import razorpay_mail as gw   # a mail reader: it never moves money
+    name = "#18 Razorpay counted once"
+    try:
+        out = gw.doctor(conn, today or _dt.date.today().isoformat())
+    except Exception as exc:                                        # noqa: BLE001
+        return Check(name, "N/A", f"not readable: {exc!r}"[:120])
+    return Check(name, out["status"], out["detail"], out["deltas"], fix=out["fix"])
+
+
 def run(db_path=None, period: Optional[str] = None,
         today: Optional[str] = None) -> DoctorResult:
     """Evaluate every implemented invariant. RED on any -> the caller must block
@@ -830,5 +845,6 @@ def run(db_path=None, period: Optional[str] = None,
                   _check_payroll(conn), _check_stripe_arrival(conn, today),
                   _check_effective_month(conn), _check_salary_lines(conn),
                   _check_payroll_tax(conn), _check_bank_splits(conn),
-                  _check_globaltize(conn, today), _check_paypal(conn, today)]
+                  _check_globaltize(conn, today), _check_paypal(conn, today),
+                  _check_gateway_settlements(conn, today)]
     return DoctorResult(checks)

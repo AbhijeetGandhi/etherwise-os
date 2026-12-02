@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Razorpay merchant mails (contact@, Gmail API, read-only) -> ledger.
+
+    PYTHONPATH=. python3 bin/finance-razorpay-mail --dry-run     # report, write nothing
+    PYTHONPATH=. python3 bin/finance-razorpay-mail --days 90     # widen the window
+    PYTHONPATH=. python3 bin/finance-razorpay-mail
+
+Books every "Razorpay | Payment successful for Etherwise" as revenue from the
+client the registry finds for the customer's address, then pairs each Razorpay
+credit in the bank ledger with the payment(s) it settles, files it as a
+transfer and writes the fee it reveals. Prints what has not been settled yet,
+and any Razorpay money mail of a shape it does not know. This reads our own
+inbox; it never talks to Razorpay. See modules/finance/razorpay_mail.py.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import config, db, registry, runner                # noqa: E402
+from modules.finance import razorpay_mail as rz              # noqa: E402
+from modules.knowledge import email_poll as ep               # noqa: E402
+
+TASK_NAME = "finance_razorpay_mail"
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _ist_date(occurred: str) -> str:
+    try:
+        return datetime.fromisoformat(occurred.replace("Z", "+00:00")).astimezone(IST).strftime("%Y-%m-%d")
+    except (TypeError, ValueError, AttributeError):
+        return (occurred or "")[:10]
+
+
+def fetch(days: int, *, _list=ep._list, _get=ep._get, _token=ep.access_token) -> list:
+    """Every Razorpay mail in the window as (subject, text, ist_date, sender)."""
+    tok = _token()                                  # contact@ — the OAuth token on file
+    q = f"from:{rz.SENDER_DOMAIN} newer_than:{days}d"
+    out, page_token, pages = [], None, 0
+    while pages < ep.PAGE_CAP:
+        pages += 1
+        page = _list(tok, q, page_token)
+        for ref in (page.get("messages") or []):
+            msg = _get(tok, ref["id"])
+            parsed = ep.parse_email(msg)
+            sender = ep._header(msg.get("payload") or {}, "From")
+            out.append((parsed["title"], parsed["text"], _ist_date(parsed["occurred_dt"]), sender))
+        page_token = page.get("nextPageToken")
+        if not page_token:
+            break
+    return out
+
+
+def payer_of(reg, email) -> str:
+    """The client the registry knows this customer address as, by its billing
+    name; None when the registry does not know it (booked under the address)."""
+    cid = reg.match_email(email) if (reg and email) else None
+    c = reg.by_id.get(cid) if cid else None
+    if not c:
+        return None
+    return ((c.get("billing") or {}).get("canonical")) or c.get("name")
+
+
+def _collect_and_commit(ctx, args) -> dict:
+    mails = fetch(args.days)
+    reg = registry.load()
+    print(f"razorpay emails in last {args.days}d: {len(mails)}")
+    rows, paid, incomplete, unknown, unlinked, quiet = [], [], [], [], [], 0
+    for subj, text, day, sender in mails:
+        verdict, p = rz.classify(subj, sender, text, config.RAZORPAY_MERCHANT_NAMES)
+        if verdict == "paid":
+            who = payer_of(reg, p.get("customer_email"))
+            if not who:
+                unlinked.append((day, p.get("customer_email"), p["payment_id"]))
+            paid.append(p)
+            rows.append(rz.income_row(p, paid_date=day, payer=who))
+        elif verdict == "incomplete":
+            incomplete.append((day, subj, p.get("have"), p.get("currency")))
+        elif verdict == "unrecognised":
+            unknown.append((day, subj))
+        else:
+            quiet += 1
+    print(f"parsed {len(paid)} payments -> {len(rows)} ledger rows ({quiet} other mails, not money)")
+    if incomplete:
+        print(f"!! {len(incomplete)} payment mails could not be booked (template change, or a"
+              f" currency other than USD?): {incomplete[:5]}")
+    for day, subj in unknown:
+        print(f"   ? {day} a Razorpay money mail of a shape this rail does not know: {subj!r}")
+    for day, em, pid in unlinked:
+        print(f"   ? {day} {pid}: the registry does not know {em} — booked under the address")
+
+    with db.connect(ctx.db_path or config.DB_PATH) as conn:
+        if args.dry_run:
+            new = [r for r in rows if not conn.execute(
+                "SELECT 1 FROM transactions WHERE canonical_key=?", (r["canonical_key"],)).fetchone()]
+            print(f"DRY RUN — would insert {len(new)}, {len(rows) - len(new)} already in the ledger")
+            for r in new:
+                print(f"   + {r['creation_dt']} {r['canonical_key']:30} {r['amount_minor'] / 100:>10,.2f}"
+                      f" {r['currency']}  {r['category']:7} {r['assignment_company']}")
+            out = {"inserted": 0, "already_present": len(rows) - len(new)}
+        else:
+            out = rz.commit(conn, rows)
+            print(f"ledger: inserted {out['inserted']}, already present {out['already_present']}")
+        pairing = rz.pair_landings(conn, apply=not args.dry_run)
+        if not args.dry_run:
+            conn.commit()
+        flight = rz.in_flight(conn, datetime.now(IST).strftime("%Y-%m-%d"))
+    for p in pairing["paired"]:
+        print(f"   = {', '.join(p['payments'])} settled to the bank as {p['landing']} on"
+              f" {p['landing_date']} ({p['how']}; was {p['was']}, now transfer_in; cost"
+              f" {p['cost_minor'] / 100:,.2f} USD)" + ("  [dry run]" if args.dry_run else ""))
+    for u in pairing["unexplained"]:
+        print(f"   ? {u['date']} bank credit {u['landing']} names Razorpay and fits no open payment"
+              f" — left as {u['category']}")
+    for f in flight:
+        print(f"   ~ {f['date']} {f['amount_minor'] / 100:>10,.2f} USD from {f['payer']} — not settled in"
+              f" the bank ledger yet (expected by {f['expected_by']})"
+              + ("  OVERDUE" if f["overdue"] else ""))
+
+    if incomplete:
+        ctx.anomaly("razorpay_mail_unparsed", "critical",
+                    {"count": len(incomplete), "sample": incomplete[:5],
+                     "note": "a Razorpay payment mail could not be booked — that revenue is NOT in"
+                             " the ledger until the reader is taught the shape (or the currency)"})
+    if unknown:
+        ctx.anomaly("razorpay_mail_unrecognised", "warn",
+                    {"count": len(unknown), "sample": unknown[:5],
+                     "note": "Razorpay money mail of a shape this rail has not met (a refund, a"
+                             " dispute, a settlement notice?) — read it and teach"
+                             " modules/finance/razorpay_mail.py"})
+    if unlinked:
+        ctx.anomaly("razorpay_customer_unlinked", "warn",
+                    {"rows": unlinked[:5],
+                     "note": "a Razorpay payment from an address the client registry does not"
+                             " know — the revenue is booked, under the address; add the address"
+                             " to the client in config/clients.yaml"})
+    if pairing["unexplained"]:
+        ctx.anomaly("razorpay_landing_unexplained", "warn",
+                    {"rows": pairing["unexplained"][:5],
+                     "note": "a bank credit names Razorpay and fits no open payment — name the"
+                             " payment(s) it settles (razorpay_mail.LANDINGS_BY_HAND)"})
+    return {"emails": len(mails), "payments": len(paid), "incomplete": len(incomplete),
+            "unrecognised": len(unknown), "unlinked": len(unlinked),
+            "inserted": out["inserted"], "already_present": out["already_present"],
+            "paired": len(pairing["paired"]), "unexplained": len(pairing["unexplained"]),
+            "in_flight": len(flight), "dry_run": bool(args.dry_run)}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=int, default=45)
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+    # local ledger only + a read-only Gmail query: nothing for the shadow gate
+    result = runner.run_task(TASK_NAME, lambda ctx: _collect_and_commit(ctx, args),
+                             module="system")
+    return 0 if result.status in ("completed", "skipped_empty") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

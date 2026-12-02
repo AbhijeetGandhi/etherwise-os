@@ -1034,6 +1034,20 @@ SOURCES = (
      "why": "the ledger, every decision on every card and the audit log live in one"
             " file; stale means the newest copy that could be restored is older than"
             " a day"},
+    # Razorpay (2026-12-02): The Cradle Company again — PayPal held their one
+    # payment, so the weeks now come through our Razorpay checkout. The
+    # merchant's "Payment successful" mail on contact@ is the only record of
+    # that revenue until the rupee settlement shows in the bank statement.
+    # Daily 06:25 IST + grace. Reads our inbox; never talks to the gateway.
+    {"key": "razorpay_mail", "label": "Razorpay mail -> ledger (checkout payments)",
+     "task_name": "finance_razorpay_mail", "max_age_hours": 30,
+     "degrade_kinds": ("razorpay_mail_unparsed", "razorpay_mail_unrecognised",
+                       "razorpay_customer_unlinked", "razorpay_landing_unexplained"),
+     "critical": True, "backs": "money",
+     "launchd_label": "io.etherwise.v3.finance-razorpay-mail", "catch_up": True,
+     "why": "the only source of revenue from clients who pay through our Razorpay"
+            " checkout (The Cradle Company since Dec 2026); stale means their weeks"
+            " silently stop reaching the P&L"},
     # PayPal (2026-11-18): The Cradle Company left Upwork for PayPal invoices
     # (first one paid 17 Nov). The "paid for your invoice" mail on inbox 01 is
     # the only record of that revenue until the bank statement — and the bank
@@ -1508,6 +1522,13 @@ HOURS_AWAITING_CLIENT = ("waiting on client", "awaiting client",
 # "completed" tasks shared one close timestamp. Listing those as forty things
 # shipped is a claim a client checks once and then stops believing the report.
 HOURS_BULK_CLOSE_MIN = 5
+
+# ── Razorpay checkout mail (2026-12-02) — modules/finance/razorpay_mail.py ───
+# The names OUR merchant account goes by in Razorpay's "Payment successful for
+# <merchant>" subject. The same sender mails him receipts for things he BUYS
+# ("Payment successful for CHAAYOS"); only a subject naming one of these, on a
+# mail that speaks of the Merchant Dashboard, is ever a sale.
+RAZORPAY_MERCHANT_NAMES = ("Etherwise",)
 
 # ── The other call recorders (2026-11-24) — modules/knowledge/call_recorders.py
 # Fathom is no longer the only thing recording his calls: Fireflies records the

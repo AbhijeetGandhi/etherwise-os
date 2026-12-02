@@ -44,11 +44,25 @@ class TestNoDisbursement(unittest.TestCase):
     BANNED = ("disburse", "payout", "transfer_funds", "release_funds",
               "send_money", "razorpay", "make_payment", "initiate_payment")
 
+    # ONE NARROW EXEMPTION (2026-12-02). A client began paying through our
+    # Razorpay checkout and the merchant's "Payment successful" MAIL has to be
+    # read into the ledger; the reader cannot avoid the gateway's name. So that
+    # one file may say that one word — every other banned word still applies to
+    # it — and the test below holds it to what makes that safe: it imports
+    # nothing that can reach a network, so it can read mail text it is handed
+    # and write ledger rows, and it cannot call the gateway at all.
+    READ_ONLY_MAIL_READERS = {"razorpay_mail.py": ("razorpay",)}
+    NETWORK_IMPORTS = ("urllib", "requests", "http.client", "httpx", "aiohttp", "socket",
+                       "subprocess", "smtplib", "imaplib", "os.system", "webbrowser")
+
     def test_no_disbursement_symbol_in_finance(self):
         hits = []
         for py in FINANCE_DIR.rglob("*.py"):
             src = py.read_text().lower()
+            allowed = self.READ_ONLY_MAIL_READERS.get(py.name, ())
             for word in self.BANNED:
+                if word in allowed:
+                    continue
                 # allow it only inside an explicit 'never'/'no ' disclaimer line
                 for i, line in enumerate(src.splitlines(), 1):
                     if word in line and not any(
@@ -56,6 +70,27 @@ class TestNoDisbursement(unittest.TestCase):
                                                     "manual", "#")):
                         hits.append(f"{py.name}:{i}:{word}")
         self.assertEqual(hits, [], f"disbursement-like symbol: {hits}")
+
+    def test_the_exempt_mail_reader_cannot_reach_a_network(self):
+        """The price of the exemption above: a file allowed to name a payment
+        gateway must be unable to talk to one."""
+        import ast
+        for name in self.READ_ONLY_MAIL_READERS:
+            path = FINANCE_DIR / name
+            self.assertTrue(path.is_file(), f"{name} is exempt but does not exist")
+            tree = ast.parse(path.read_text())
+            imported = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported |= {a.name for a in node.names}
+                elif isinstance(node, ast.ImportFrom):
+                    imported.add(node.module or "")
+            bad = sorted(m for m in imported
+                         if any(m == n or m.startswith(n + ".") for n in self.NETWORK_IMPORTS))
+            self.assertEqual(bad, [], f"{name} imports {bad}")
+            # …and it may not import the project's own callers-out either
+            self.assertFalse({m for m in imported if m.startswith(("modules.", "core."))},
+                             f"{name} must stand alone: {sorted(imported)}")
 
 
 # ── §3.1 money primitives ────────────────────────────────────────────────────
