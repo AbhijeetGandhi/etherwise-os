@@ -123,13 +123,16 @@ def _check_statement_integrity(conn) -> Check:
     if not stmts:
         return Check("#1 statement integrity", "N/A", "no statements imported yet")
     reds = []
+    cut = 0
     for s in stmts:
         # WINDOW attribution when the statement carries its coverage (011) —
         # overlap-safe; else legacy source_file attribution (pre-011 rows).
         flow = None
         if s.get("period_start") and s.get("period_end"):
+            later = _later_files(stmts, s)
             flow = _window_flow(conn, s["account"], s["currency"],
-                                s["period_start"], s["period_end"])
+                                s["period_start"], s["period_end"], after_cut=later)
+            cut += _cut_rows(conn, s["account"], s["currency"], s["period_end"], later)
         if flow is None:
             flow = conn.execute(
                 "SELECT COALESCE(SUM(amount_minor),0) f FROM transactions"
@@ -145,7 +148,9 @@ def _check_statement_integrity(conn) -> Check:
         return Check("#1 statement integrity", "RED",
                      f"{len(reds)} statement(s) don't reconcile", reds)
     return Check("#1 statement integrity", "GREEN",
-                 f"{len(stmts)} statement(s) reconcile exactly")
+                 f"{len(stmts)} statement(s) reconcile exactly"
+                 + (f" ({cut} row(s) dated a statement's last day arrived after it"
+                    " was downloaded, and are counted in the next one)" if cut else ""))
 
 
 def _check_payroll(conn) -> Check:
@@ -229,18 +234,68 @@ def _file_stmts(conn):
 _ACCOUNT_ROWS = {"idfc": ("IDFC", "bank:%"), "wise": ("Wise", "wise:%")}
 
 
-def _window_flow(conn, account: str, currency: str, start: str, end: str):
+# A STATEMENT IS DOWNLOADED AT A MOMENT, NOT AT MIDNIGHT. October's export was
+# taken at 03:39 on 2 Nov and says so honestly: period to 2 Nov, closing
+# Rs 5,00,058.00. Three more rows hit the account later that same day (two Wise
+# credits and a card debit, +Rs 1,14,498.32) and arrived with November's
+# statement. A window counted in whole days puts them inside October's too, and
+# #1 and #2 both went RED on a ledger that was exactly right (2026-12-02).
+#
+# What a statement covers on its LAST day is knowable without a clock: a row the
+# importer had to INSERT from a later statement's file was, by construction, not
+# in this one — had it been, it would already have existed and the later import
+# would have skipped it. So rows dated a statement's last day whose source_file
+# is a later statement of the same account are after the cut, and are left out
+# of that statement's flow. ONLY the last day: a later file inserting a row on
+# any earlier day of the window means this statement was missing a row on a day
+# it claims in full, and that stays RED. Nothing is hidden by this — the later
+# statement's own window contains every one of those rows, so a duplicate or a
+# stray among them breaks ITS reconcile instead.
+
+def _later_files(stmts, s) -> tuple:
+    """source_file of every later statement of the same account + currency."""
+    return tuple(t["source_file"] for t in stmts
+                 if t["account"] == s["account"] and t["currency"] == s["currency"]
+                 and t["statement_date"] > s["statement_date"]
+                 and t["source_file"] != s["source_file"])
+
+
+def _cut_clause(end: str, after_cut) -> tuple:
+    if not after_cut:
+        return "", ()
+    marks = ",".join("?" * len(after_cut))
+    return (f" AND NOT (substr(creation_dt,1,10)=? AND source_file IN ({marks}))",
+            (end, *after_cut))
+
+
+def _cut_rows(conn, account: str, currency: str, end: str, after_cut) -> int:
+    """How many rows dated `end` arrived with a later statement (for the detail)."""
+    m = _ACCOUNT_ROWS.get(account)
+    if not m or not after_cut or not end:
+        return 0
+    marks = ",".join("?" * len(after_cut))
+    return conn.execute(
+        "SELECT COUNT(*) n FROM transactions WHERE source=? AND canonical_key LIKE ?"
+        f" AND currency=? AND substr(creation_dt,1,10)=? AND source_file IN ({marks})",
+        (m[0], m[1], currency, end, *after_cut)).fetchone()["n"]
+
+
+def _window_flow(conn, account: str, currency: str, start: str, end: str,
+                 after_cut=()):
     """Σ amount_minor of the account's ledger rows dated within [start, end];
-    None when the account has no row mapping (falls back to file attribution)."""
+    None when the account has no row mapping (falls back to file attribution).
+    `after_cut`: files of later statements — their rows dated `end` came after
+    this window's statement was downloaded and are not part of it (see above)."""
     m = _ACCOUNT_ROWS.get(account)
     if not m or not (start and end) or start > end:
         return None if not m else 0
     src, pref = m
+    clause, args = _cut_clause(end, after_cut)
     return conn.execute(
         "SELECT COALESCE(SUM(amount_minor),0) f FROM transactions"
         " WHERE source=? AND canonical_key LIKE ? AND currency=?"
-        " AND substr(creation_dt,1,10) BETWEEN ? AND ?",
-        (src, pref, currency, start, end)).fetchone()["f"]
+        " AND substr(creation_dt,1,10) BETWEEN ? AND ?" + clause,
+        (src, pref, currency, start, end, *args)).fetchone()["f"]
 
 
 def _check_continuity(conn) -> Check:
@@ -273,8 +328,11 @@ def _check_continuity(conn) -> Check:
                     breaks.append({"account": acct, "error": "coverage gap",
                                    "from": a["period_end"], "to": b["period_start"]})
                     continue
+                # the overlap is what `a` covers of it: rows dated a's last day
+                # that arrived with a later statement came after a was cut
                 overlap = _window_flow(conn, acct, ccy,
-                                       b["period_start"], a["period_end"])
+                                       b["period_start"], a["period_end"],
+                                       after_cut=_later_files(v, a))
                 if overlap is None:            # unmapped account -> equality rule
                     overlap = 0
                 expected = b["opening_minor"] + overlap

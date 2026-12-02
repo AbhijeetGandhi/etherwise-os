@@ -737,6 +737,58 @@ class DoctorCase(unittest.TestCase):
               if c.invariant == "#2 continuity"][0]
         self.assertEqual(c2.status, "RED")
 
+    # ── a statement downloaded mid-day (2026-12-02) ─────────────────────────
+    # October's export was taken at 03:39 on 2 Nov; three more rows hit the
+    # account later that day and arrived with November's statement. Whole-day
+    # windows put them in October's flow too: #1 and #2 RED on a correct ledger.
+
+    def _cut_midday(self, conn, stray_day=None, twin=False):
+        self._bank_row(conn, "o1", 10000, "2026-10-15", "oct.xlsx")
+        self._bank_row(conn, "n1", -11, "2026-11-01", "oct.xlsx")      # in both
+        self._bank_row(conn, "n2", -100, "2026-11-02", "oct.xlsx")     # before the cut
+        self._bank_row(conn, "n3", 5000, "2026-11-02", "nov.xlsx")     # after the cut
+        self._bank_row(conn, "n4", 700, "2026-11-20", "nov.xlsx")
+        if stray_day:      # a later file inserting on a day October claims in full
+            self._bank_row(conn, "x1", 300, stray_day, "nov.xlsx")
+        if twin:           # the same row landing twice (a PDF key off by a character)
+            self._bank_row(conn, "n2b", -100, "2026-11-02", "nov.xlsx")
+        self._bal_w(conn, "idfc", 0, 9889, "2026-11-02", "oct.xlsx",
+                    "2026-10-01", "2026-11-02")
+        self._bal_w(conn, "idfc", 10000, 15589, "2026-11-30", "nov.xlsx",
+                    "2026-11-01", "2026-11-30")
+
+    def _c12(self):
+        res = doctor.run(self.db_path)
+        return ([c for c in res.checks if c.invariant == "#1 statement integrity"][0],
+                [c for c in res.checks if c.invariant == "#2 continuity"][0])
+
+    def test_statement_cut_midday_is_green_and_says_so(self):
+        with db.connect(self.db_path) as conn:
+            self._cut_midday(conn)
+        c1, c2 = self._c12()
+        self.assertEqual(c1.status, "GREEN", c1.deltas)
+        self.assertEqual(c2.status, "GREEN", c2.deltas)
+        self.assertIn("1 row(s) dated a statement's last day", c1.detail)
+
+    def test_a_later_file_on_an_earlier_day_is_still_red(self):
+        # only the LAST day can be cut. A row a later statement had to insert on
+        # a day the earlier one claims in full means the earlier one missed it.
+        with db.connect(self.db_path) as conn:
+            self._cut_midday(conn, stray_day="2026-10-20")
+        c1, _ = self._c12()
+        self.assertEqual(c1.status, "RED")
+        self.assertEqual(c1.deltas[0]["statement"], "2026-11-02")
+
+    def test_a_twin_after_the_cut_breaks_the_later_statement(self):
+        # the cut hides nothing: a duplicate among the last-day rows is inside
+        # the NEXT statement's window, and breaks that one's reconcile.
+        with db.connect(self.db_path) as conn:
+            self._cut_midday(conn, twin=True)
+        c1, _ = self._c12()
+        self.assertEqual(c1.status, "RED")
+        self.assertEqual([d["statement"] for d in c1.deltas], ["2026-11-30"])
+        self.assertEqual(c1.deltas[0]["delta_minor"], -100)
+
     def test_coverage_gap_red_2(self):
         # a HOLE between statement windows can hide transactions -> RED
         with db.connect(self.db_path) as conn:
