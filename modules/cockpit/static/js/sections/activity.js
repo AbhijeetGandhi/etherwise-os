@@ -1,7 +1,13 @@
 // ════════════════════════════════════════════════════════════════════════════
-// sections/activity.js — "where can I see everything the system is doing on a
-// daily basis, and every run, with details."  (brief §3 — the surface Abhijeet
-// asked for by name.)
+// sections/activity.js — the SYSTEMS tab (section id "activity", so old links
+// keep working). Since the cockpit redesign (2026-12-04, §5.5) it opens on
+// every system grouped by where its data comes from — ./systems_view.js on
+// /api/systems. Below that, one click down, as sub-tabs: Run log (the day in
+// words + every run — the regions described next), AI spend, and the two old
+// lists, Health and All jobs, kept until he says they can go.
+//
+// "where can I see everything the system is doing on a daily basis, and every
+// run, with details."  (brief §3 — the surface Abhijeet asked for by name.)
 //
 // THREE STACKED REGIONS, top to bottom:
 //
@@ -50,8 +56,11 @@ import { openDrill } from "../drill.js";
 import { chart, axes } from "../charts.js";
 import { subtabs } from "../subtabs.js";
 import { runButton } from "./upwork.js";
+// Systems › Systems, the tab's first screen since the redesign (2026-12-04,
+// §5.5): every system grouped by where its data comes from.
+import { groupedView, groupedBadge, ledeParts } from "./systems_view.js";
 
-export const meta = { title: "Activity", hint: "everything the system did, run by run" };
+export const meta = { title: "Systems", hint: "every system, grouped by where its data comes from" };
 
 const TREND_KEY = "ew_cockpit_activity_trend";     // "7" | "14" | "30"
 const TREND_DEFAULT = 14;
@@ -135,61 +144,81 @@ export async function render(root, ctx) {
   const day = normDay(ctx.params.get("day")) || istToday();
   const focusRun = String(ctx.params.get("run") || "").trim();
 
-  const act = await ctx.api("/api/activity?day=" + encodeURIComponent(day));
-
-  // a malformed ?day= returns {error}, not a 500 — say so and keep the picker
-  if (act && act.error) {
-    root.append(
-      heading("Activity", "— everything the system did, run by run"),
-      dayBar(day, ctx),
-      el("div", "errstate", String(act.error)),
-    );
-    return;
-  }
-
-  // System is a second read: if it fails the daily digest must still render.
-  const sys = await ctx.api("/api/system").catch((e) => {
+  // REDESIGNED AGAIN 2026-12-04 (the cockpit redesign §5.5, his "arrange in a
+  // nicer way … groups by gmail watcher"): the first screen is every system
+  // grouped by where its data comes from (./systems_view.js on /api/systems).
+  // The 2026-08-26 views are one level down and unchanged: the day in words +
+  // the run log, the model bill, and the two old lists. Nothing is gone.
+  // A catalogue that cannot be read must not take the run log down with it.
+  const cat = await ctx.api("/api/systems").catch((e) => {
     if (e && e.unauthorized) throw e;               // let the router unlock
     return { __error: String((e && e.message) || e) };
   });
 
-  // REDESIGNED 2026-08-26 in the Upwork tab's style (Abhijeet, 05:20): one
-  // 7,700-pixel page became four views — Today (the day in words, run by
-  // run), Health (every system in words with Run now, the Upwork Health
-  // table for the whole machine), Every system (the latest run of each
-  // task), Spend (the model bill). Nothing that was on the page is gone.
-  const srcs = ((sys.sources || {}).sources) || [];
-  const attention = srcs.filter((x) => x.status && x.status !== "ok");
-  const r = act.runs || {}, sp = act.spend || {};
+  // The other views read the old endpoints, and only when they are opened — the
+  // first screen does not wait on the digest's git log or the light doctor.
+  let actP = null, sysP = null;
+  const getAct = () => actP || (actP = ctx.api("/api/activity?day=" + encodeURIComponent(day)));
+  const getSys = () => sysP || (sysP = ctx.api("/api/system").catch((e) => {
+    if (e && e.unauthorized) throw e;               // let the router unlock
+    return { __error: String((e && e.message) || e) };
+  }));
+
+  // Old links keep working. "?view=health" (Money's and Today's "see which
+  // systems are late", the Upwork rail line) meant "show me how the systems
+  // are": that is the grouped view now. A ?day= or ?run= with no view (the run
+  // log's own date bar, Review's "open this run") means the run log.
+  const asked = ctx.params.get("view");
+  if (asked === "health") ctx.params.set("view", "systems");
+  else if (!asked && (ctx.params.get("day") || focusRun)) ctx.params.set("view", "today");
+
   root.append(el("div", "up-head", [
-    el("div", "hstack", [el("h2", "up-title", "Activity"), el("span", "muted small", fmt.date(day))]),
-    el("p", "up-lede", [
-      el("b", null, `${fmt.num(r.total || 0)} run${(r.total || 0) === 1 ? "" : "s"}`),
-      ` ${day === istToday() ? "today" : "that day"}`,
-      r.failed ? [", ", el("b", "neg", `${r.failed} failed`)] : (r.total ? ", all fine" : ""),
-      " · ", el("b", null, fmt.usd2(sp.usd || 0)), " spent on the model",
-      " · ", attention.length
-        ? el("b", "neg", `${attention.length} system${attention.length === 1 ? "" : "s"} need${attention.length === 1 ? "s" : ""} a look`)
-        : el("b", "pos", "every system is fine"),
-    ]),
+    el("div", "hstack", [el("h2", "up-title", "Systems"), el("span", "muted small", "times are IST")]),
+    el("p", "up-lede", ledeParts(cat, ctx)),
   ]));
 
   await subtabs(root, {
     section: "activity", ctx,
-    tabs: [{ id: "today", label: day === istToday() ? "Today" : "The day" }, { id: "health", label: "Health" },
-      { id: "systems", label: "Every system" }, { id: "spend", label: "Spend" }],
-    badge: (id) => {
-      if (id === "health" && attention.length) return el("span", "n warn", String(attention.length));
-      if (id === "systems") return el("span", "n", String((sys.jobs || []).length));
-      return null;
-    },
+    // a NEW key, so the grouped view is what opens first even for a browser
+    // that remembered "health" or "today" from the old tab
+    storageKey: "ew_cockpit_systems_view",
+    tabs: [{ id: "systems", label: "Systems" }, { id: "today", label: "Run log" },
+      { id: "spend", label: "AI spend" }, { id: "oldhealth", label: "Health (old list)" },
+      { id: "jobs", label: "All jobs (old list)" }],
+    badge: (id) => (id === "systems" ? groupedBadge(cat) : null),
     views: {
-      today: () => el("div", "stack", [dayBar(day, ctx), ...digestRegion(act, ctx, day), ...runLogRegion(act, ctx, focusRun)]),
-      health: () => el("div", "stack", healthView(sys, ctx, attention)),
-      systems: () => el("div", "stack", systemsView(sys, ctx)),
-      spend: () => el("div", "stack", spendView(sys, act, ctx, day)),
+      systems: () => groupedView(cat, ctx),
+      today: async () => {
+        const act = await getAct();
+        // a malformed ?day= returns {error}, not a 500 — say so and keep the picker
+        if (act && act.error) return el("div", "stack", [dayBar(day, ctx), el("div", "errstate", String(act.error))]);
+        return el("div", "stack", [runLogLede(act, day), dayBar(day, ctx),
+          ...digestRegion(act, ctx, day), ...runLogRegion(act, ctx, focusRun)]);
+      },
+      spend: async () => {
+        const [sys, act] = await Promise.all([getSys(), getAct()]);
+        return el("div", "stack", spendView(sys, act, ctx, day));
+      },
+      oldhealth: async () => {
+        const sys = await getSys();
+        const srcs = ((sys.sources || {}).sources) || [];
+        const attention = srcs.filter((x) => x.status && x.status !== "ok");
+        return el("div", "stack", healthView(sys, ctx, attention));
+      },
+      jobs: async () => el("div", "stack", systemsView(await getSys(), ctx)),
     },
   });
+}
+
+/** the old header line, now the first line of the run log */
+function runLogLede(act, day) {
+  const r = act.runs || {}, sp = act.spend || {};
+  return el("p", "up-lede", [
+    el("b", null, `${fmt.num(r.total || 0)} run${(r.total || 0) === 1 ? "" : "s"}`),
+    ` ${day === istToday() ? "today" : "on " + fmt.date(day)}`,
+    r.failed ? [", ", el("b", "neg", `${r.failed} failed`)] : (r.total ? ", all fine" : ""),
+    " · ", el("b", null, fmt.usd2(sp.usd || 0)), " spent on the model",
+  ]);
 }
 
 /* ══ HEALTH — every system in words, with Run now ═════════════════════════ */

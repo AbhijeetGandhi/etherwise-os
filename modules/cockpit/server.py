@@ -24,6 +24,9 @@ from urllib.parse import parse_qs, urlparse
 
 from core import config
 from modules.cockpit import actions, data, home, leads, lifecycle, linkedin, proposal_funnel
+from modules.cockpit import owed  # Money › Owed to you (GET /api/money/owed)
+from modules.cockpit import portfolio  # Clients › Portfolio + a page per client (GET /api/clients/portfolio|page)
+from modules.cockpit import systems  # Systems › every system by family (GET /api/systems)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _CT = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
@@ -40,10 +43,18 @@ GET_ROUTES: dict = {
     # routed, so no screen could show it; the Clients view merges it onto the
     # ledger rows by name. Reader is 60s-cached — Airtable is a network hop.
     "/api/clients/airtable": data.clients_airtable,
+    # Clients › Portfolio (2026-12-04, the redesign's phase 2): every account
+    # grouped Paying now · New · Watch with explainable health, and one page
+    # per client (?client=<registry id>). Built on the Money rows, the invoices
+    # rail, Ops and the Work board's call cards — no SQL over transactions.
+    "/api/clients/portfolio": portfolio.portfolio,
+    "/api/clients/page": portfolio.client_page,
     "/api/knowledge": data.knowledge,
     "/api/system": data.system,
+    "/api/systems": systems.systems,  # the systems catalogue, grouped by where the data comes from
     "/api/money": data.money,
     "/api/money/transactions": data.money_transactions,  # drill-down (traceability)
+    "/api/money/owed": owed.owed,  # Owed to you: open invoices, in transit, milestones, paid this month
     "/api/pipeline/rows": data.pipeline_rows,            # drill-down (traceability)
     "/api/pipeline/facts": data.pipeline_facts,          # chart source (one row/job)
     # the Upwork tab (Phase 1): the channel's cockpit + the one drill behind
@@ -130,7 +141,9 @@ GET_ROUTES: dict = {
 # tests/test_cockpit.py::TestQueryParamGuard keeps this in sync with the readers
 # and fails the build if a routed reader grows a forwardable param.
 QUERY_PARAMS: dict = {
-    # /api/knowledge · /api/clients/transactions · /api/money/transactions
+    # /api/knowledge · /api/clients/transactions · /api/money/transactions ·
+    # /api/clients/page (a registry id; validated in portfolio.client_page —
+    # an unknown one is a 200 carrying {"error"}, never a 500)
     "client": "client id or display name",
     "q": "free-text search",
     # /api/clients

@@ -10,6 +10,11 @@ Owed to you (invoices rail), the 14-day promise rule, Ops as the hours source (w
 His answers to §7 and what was built: BUILD_BRIEF.md, "COCKPIT REDESIGN, PHASE 1". Changes against this
 spec: the weekly money goal became a rolling 4 weeks plus a month projection (clients pay fortnightly);
 the automations goal became "0 stuck more than 2 days" read from Ops incidents; promises are his only.
+**PHASE 2 BUILT 5 Dec (early):** Money › Owed to you + Transactions filters, Systems grouped by where
+the data comes from (a catalogue a test keeps complete), Clients portfolio + a page per client — BUILD_BRIEF.md,
+"COCKPIT REDESIGN, PHASE 2". Changes against this spec: a 4th client word "Quiet"; a Systems state
+"Needs a look" beside silent / to teach; "silent" judged on the newest data, not the last run.
+Left: Team, Week, one Sales page, ⌘K, Etherwise Slack.
 
 **The clickable prototype (his real numbers, all three directions):**
 `~/Desktop/Etherwise/reports/cockpit-redesign-2026-12/cockpit-redesign.html` — one self-contained file, no

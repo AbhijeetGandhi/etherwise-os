@@ -701,7 +701,11 @@ class ClientsResolveThroughTheRegistry(Base):
                          "the-cradle-company")
         self.assertEqual(live.client("horizons-aba", "Horizons ABA"),
                          "horizons-aba")
-        self.assertIsNone(live.client("openlaw-gmbh", "Openlaw GmbH"))
+        # his word, 4 Dec 2026: "openlaw is the beglaubigt" — the registry
+        # carries Openlaw GmbH as a Beglaubigt alias, so its incidents land there
+        self.assertEqual(live.client("openlaw-gmbh", "Openlaw GmbH"), "beglaubigt")
+        # an Ops client the registry does not hold still lands on nobody
+        self.assertIsNone(live.client("no-such-ops-client", "Nobody At All GmbH"))
 
 
 # ── incidents and fleet ──────────────────────────────────────────────────────

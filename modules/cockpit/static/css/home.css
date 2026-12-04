@@ -64,6 +64,12 @@
 .hm-chip.bad { background: var(--destructive-soft); border-color: var(--destructive-border); color: var(--destructive); }
 .hm-chip.info { background: var(--info-soft); border-color: var(--info-border); color: var(--info); }
 .hm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* phase 2: a name, a count or a chip that opens its page (a client, Systems) */
+.hm-link { all: unset; cursor: pointer; color: inherit; }
+.hm-link:hover { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.hm-link:focus-visible, .hm-chip-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
+.hm-chip-btn { cursor: pointer; font: inherit; font-size: var(--text-xs); }
+.hm-chip-btn:hover { border-color: var(--border-strong); }
 .hm-callout { border: 1px solid var(--border); background: var(--muted); border-radius: var(--radius); padding: 10px 12px;
   font-size: var(--text-sm); line-height: 1.5; }
 .hm-callout.warn { background: var(--warning-soft); border-color: var(--warning-border); }
@@ -121,8 +127,12 @@
 
 /* ── share bars (who pays you) ─────────────────────────────────────────────── */
 .hm-share { margin-bottom: 10px; }
-.hm-share .row { display: flex; justify-content: space-between; font-size: var(--text-sm); gap: 8px; }
-.hm-share .bar { position: relative; height: 6px; background: var(--muted); border-radius: 999px; margin-top: 4px; }
+/* components.css styles a bare .row as a boxed card (Today/Review rows) — undo
+   that here, or every "Who pays you" line and every Delivery line wears a box */
+.hm-share .row { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-sm); gap: 8px;
+  border: 0; border-radius: 0; background: none; margin-bottom: 0; }
+.hm-share .bar { position: relative; height: 6px; background: var(--muted); border-radius: 999px; margin-top: 4px;
+  overflow: visible; /* components.css clips a bare .bar; the 25% tick stands 3px proud of it */ }
 .hm-share .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--chart-2); }
 .hm-share .bar i.over { background: var(--chart-4); }
 .hm-share .bar b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--foreground); opacity: .5; }

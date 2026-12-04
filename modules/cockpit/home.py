@@ -272,6 +272,13 @@ def _money(db_path, today: date) -> dict:
     tot90 = sum(v for v in by90.values() if v > 0)
     conc = sorted(({"client": k, "usd": _r2(v), "share": round(100 * v / tot90, 1) if tot90 else 0}
                    for k, v in by90.items() if v > 0), key=lambda x: -x["usd"])
+    # each row opens that client's page (phase 2) — resolved the way the
+    # Clients portfolio resolves Money's `w`, so the two pages name one client
+    for c in conc:
+        try:
+            c["client_id"] = data._registry_id(c["client"], reg) if reg else None
+        except Exception:                   # a name costs its link, never the card
+            c["client_id"] = None
 
     # the scorecard's money row: received over the 4 weeks ending each week
     weeks = _weeks(today)
@@ -375,11 +382,18 @@ def _ops(db_path, today: date) -> dict:
                         ttr.append((b - a).total_seconds() / 60)
                     except Exception:
                         pass
-                by_client = defaultdict(lambda: {"stuck": 0, "new": 0, "name": None})
+                by_client = defaultdict(lambda: {"stuck": 0, "new": 0, "name": None, "registry_id": None})
+                reg = _registry()
                 for r in stuck + fresh:
                     k = r["client_id"] or r["ops_client_id"] or "?"
-                    by_client[k]["name"] = by_client[k]["name"] or r["client_name"] or k
+                    # the registry's name when Ops' client is one we hold
+                    # (Ops says "Openlaw GmbH"; the Clients page says Beglaubigt)
+                    reg_name = (reg.by_id.get(r["client_id"]) or {}).get("name") if (reg and r["client_id"]) else None
+                    by_client[k]["name"] = by_client[k]["name"] or reg_name or r["client_name"] or k
                     by_client[k]["stuck" if r in stuck else "new"] += 1
+                    # only a registry id opens a client page; an Ops id the
+                    # registry does not hold yet stays a plain chip
+                    by_client[k]["registry_id"] = by_client[k]["registry_id"] or r["client_id"]
                 out["automations"] = {
                     "available": True, "since": first, "stuck_hours": stuck_h,
                     "open": len(open_rows), "stuck": len(stuck), "new": len(fresh),
@@ -387,7 +401,9 @@ def _ops(db_path, today: date) -> dict:
                     "median_minutes_to_fix": round(statistics.median(ttr)) if ttr else None,
                     "by_client": sorted(({"client_id": k, **v} for k, v in by_client.items()),
                                         key=lambda x: (-x["stuck"], -x["new"])),
-                    "stuck_rows": [{"client": r["client_name"], "client_id": r["client_id"],
+                    "stuck_rows": [{"client": ((reg.by_id.get(r["client_id"]) or {}).get("name")
+                                               if (reg and r["client_id"]) else None) or r["client_name"],
+                                    "client_id": r["client_id"],
                                     "automation": r["automation_name"], "since": r["since"],
                                     "days": round(age_h(r) / 24, 1), "error": (r["top_error"] or "")[:160],
                                     "url": r["ops_url"], "state": r["state"]}

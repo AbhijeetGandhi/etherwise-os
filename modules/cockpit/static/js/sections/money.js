@@ -34,14 +34,25 @@
 //   · P&L by month         every cell drills.
 //   · waterfall            owner draws BELOW the line — equity, not a cost.
 //   · cash                 point-in-time, with the pinned FX rate stated.
-//   · explorer             filters run on the SERVER (see below).
+//   · Owed to you          (2026-12-04) open invoices with their aging, money
+//                          paid but not in the bank, Upwork milestones, invoices
+//                          paid this month — ./money_owed.js on /api/money/owed.
+//   · Transactions         (2026-12-04) the explorer that replaced "Ledger":
+//                          views, range, client / paid through / category,
+//                          amount, search syntax, group-by, totals without the
+//                          money moving between his own accounts, CSV, all in
+//                          the URL — ./money_tx.js.
 //
 // WHERE THE ROWS COME FROM (this is the §4 change, and it is deliberate):
 //   v1 pulled the entire 3,700-row ledger once and did every filter, drill and
 //   subtotal in the browser. Here:
-//     · every DRILL and the EXPLORER re-query /api/money/transactions with the
-//       server-side filters (bucket, month, source, q), so what you see is the
+//     · every DRILL re-queries /api/money/transactions with the server-side
+//       filters (bucket, month, source, who, q), so what you see is the
 //       server's own selection and the server's own integer-minor sum;
+//     · Transactions is the exception, and says so: its filters (a range, an
+//       amount, several clients at once) are not ones the server can express,
+//       so it reads the unfiltered ledger ONCE, sums in whole cents, and checks
+//       that read re-sums to the server's own total before showing a figure;
 //     · ONE aggregate read remains — the economic buckets only
 //       (?bucket=revenue,refund,platform_fee,tax,payroll,opex,owner_draw) —
 //       because no endpoint returns the month × bucket matrix the P&L table and
@@ -65,10 +76,12 @@ import {
   emptyState, notice, expander, toast, qstr, icon,
 } from "../ui.js";
 import { openDrill, cols } from "../drill.js";
-import { subtabs } from "../subtabs.js";
+import { subtabs, remember, recall } from "../subtabs.js";
 import { chart, axes } from "../charts.js";
 import { bands } from "../shapes.js";
 import { bootToken } from "../app.js";           // raw-body upload needs the token
+import { txView, txLink, txStateFrom } from "./money_tx.js";
+import { owedView, owedBadge } from "./money_owed.js";
 
 export const meta = { title: "Money", hint: "every figure explains itself, to the cent" };
 
@@ -203,6 +216,15 @@ export function whoOf(x) {
 /* ── the section ──────────────────────────────────────────────────────────── */
 
 export async function render(root, ctx) {
+  // THE URL AS IT STANDS NOW, read before anything awaits: subtabs() rewrites
+  // the hash to `?view=<id>` before it draws a view, and Refresh re-runs this
+  // with the params of the LAST hashchange — neither knows the Transactions
+  // selection the explorer keeps in the hash with replaceState. This does.
+  const live = new URLSearchParams(String(location.hash || "").split("?")[1] || "");
+  // Owed to you is read beside the page (its badge sits on the tab bar); a
+  // failure here costs the badge, never the page.
+  const owedP = ctx.api("/api/money/owed");
+  owedP.catch(() => null);
   const d = await ctx.api("/api/money");
 
   // ── DOCTOR GATE: on RED there are no figures — only how to get them back ────
@@ -446,7 +468,8 @@ export async function render(root, ctx) {
   // out, left, where from, what it cost), Cash, History (the month table, the
   // chart, the whole picture), Ledger (the explorer), Statements (the
   // imports). Every figure still drills to its rows and the parity check
-  // still runs; only the arrangement and the words changed.
+  // still runs; only the arrangement and the words changed. 2026-12-04: the
+  // Ledger became Transactions and Owed to you joined (see subtabs below).
   const head = el("div", "up-head", [
     el("div", "hstack", [el("h2", "up-title", "Money"),
       el("span", "muted small", `ledger through ${d.as_of ? fmt.dateShort(d.as_of) : "?"}`)]),
@@ -478,11 +501,27 @@ export async function render(root, ctx) {
   const body = el("div", { class: "stack", style: { gap: "24px" } });
   const rangeUI = rangeBar();
 
-  await subtabs(root, {
-    section: "money", ctx,
-    tabs: [{ id: "month", label: "This month" }, { id: "cash", label: "Cash" },
-      { id: "history", label: "History" }, { id: "ledger", label: "Ledger" },
-      { id: "statements", label: "Statements" }],
+  // PHASE 2 OF THE REDESIGN (2026-12-04): "Ledger" became Transactions — the
+  // explorer he asked for ("in money tab the filter needs to be better") — and
+  // Owed to you is new. A bookmark or a remembered tab that still says
+  // "ledger" lands on Transactions rather than on whatever tab came first.
+  const LEDGER_WAS = "tx";
+  if (recall("ew_cockpit_money_view", "") === "ledger") remember("ew_cockpit_money_view", LEDGER_WAS);
+  if (live.get("view") === "ledger") live.set("view", LEDGER_WAS);
+  // the explorer's selection outlives a switch to another tab and back
+  const txHolder = {};
+  let tabsApi = null;
+  const goTx = (partial) => {
+    txHolder.st = txStateFrom(new URLSearchParams(txLink(partial).split("?")[1]));
+    if (tabsApi) tabsApi.switchTo("tx");
+    else location.hash = txLink(partial);
+  };
+
+  tabsApi = await subtabs(root, {
+    section: "money", ctx: Object.assign({}, ctx, { params: live }),
+    tabs: [{ id: "month", label: "This month" }, { id: "owed", label: "Owed to you" },
+      { id: "tx", label: "Transactions" }, { id: "cash", label: "Cash" },
+      { id: "history", label: "History" }, { id: "statements", label: "Statements" }],
     badge: (id) => {
       const st = (d.provisional || {}).staleness || {};
       if (id === "statements" && st.stale && st.count) return el("span", "n warn", String(st.count));
@@ -494,19 +533,29 @@ export async function render(root, ctx) {
         rerender();
         return el("div", "stack", [freshnessLine(d.source_health, ctx), rangeUI, body]);
       },
+      // the read started with the page; if it failed, a visit to the tab retries
+      owed: () => owedView(ctx, {
+        load: () => owedP.catch(() => ctx.api("/api/money/owed")), txHref: txLink, goTx,
+      }),
+      tx: () => txView(ctx, {
+        load: () => loadTx({}), thisM, asOf: d.as_of, whoOf, params: live, holder: txHolder,
+      }),
       cash: () => el("div", "stack", [
         heading("In the bank", "— point-in-time balances; the range never touches them", "h3"),
         cashStory(), cashCard()]),
       history: () => historyView(),
-      ledger: () => el("div", "stack", [
-        heading("Every transaction", "— reconciled, filtered on the server", "h3"),
-        explorer(), provenanceFooter(rows)]),
       // when the doctor is waiting on an upload, "Upload it" lands here — on
       // an import card that is already open, not on one more thing to click
       statements: () => el("div", "stack", [provisionalPanel(d.provisional),
         importCard(ctx, { open: (d.waiting || []).length > 0 })]),
     },
   });
+  // the Owed tab's badge arrives when its read does — it never holds the page
+  owedP.then((o) => {
+    const b = owedBadge(o);
+    const tab = root.querySelector('.subtab[data-tab="owed"]');
+    if (b && tab && !tab.querySelector(".n")) tab.appendChild(b);
+  }, () => null);
 
   /* ── the sentence under the heading ─────────────────────────────────────── */
   function moneyLede() {
@@ -1287,7 +1336,7 @@ export async function render(root, ctx) {
     c.appendChild(el("div", "tablewrap", t));
     if (isAll() && months.length === 13) {
       c.appendChild(el("div", { class: "muted small", style: { padding: "10px 20px" } },
-        "The last 13 months; every month is a button. Older months are on the Ledger, filtered by month."));
+        "The last 13 months; every month is a button. Older months are in Transactions — pick the month under When."));
     }
     return c;
   }
@@ -1425,176 +1474,6 @@ export async function render(root, ctx) {
       ],
       emptyText: "No account balances have been imported.",
     });
-  }
-
-  /* ── transaction explorer (every filter runs on the server) ─────────────── */
-  function explorer() {
-    const c = card(null, null);
-    const fMonth = el("select", { attrs: { "aria-label": "filter by month" } });
-    const fBucket = el("select", { attrs: { "aria-label": "filter by bucket" } });
-    const fSource = el("select", { attrs: { "aria-label": "filter by source" } });
-    const fSearch = el("input", {
-      type: "search", placeholder: "search description or type…",
-      attrs: { "aria-label": "search transactions" },
-    });
-    const count = el("span", "muted small", "loading…");
-    const host = el("div", { style: { marginTop: "12px" } });
-
-    const monthsInRange = (d.months || []).filter(inRange).sort().reverse();
-    fMonth.appendChild(new Option(`All months in ${rangeLabel()}`, ""));
-    monthsInRange.forEach((m) => fMonth.appendChild(new Option(m, m)));
-    fBucket.appendChild(new Option("All buckets", ""));
-    Object.keys(srvBuckets).sort().forEach((b) =>
-      fBucket.appendChild(new Option(BLABEL[b] || b, b)));
-    fSource.appendChild(new Option("All sources", ""));
-    [...new Set(rows.map((x) => x.s))].filter(Boolean).sort()
-      .forEach((s) => fSource.appendChild(new Option(s, s)));
-
-    // The CURRENT preference, not the one this page loaded with. rerender()
-    // rebuilds this whole card on every range change, and reading the page-load
-    // snapshot meant that picking a preset reverted your bucket/source/search
-    // and then wrote the reverted values back over them.
-    const pref = readSaved();
-    const keepMonth = pref.m && !monthsInRange.includes(pref.m) ? pref.m : "";
-    if (pref.m && monthsInRange.includes(pref.m)) fMonth.value = pref.m;
-    if (pref.b && srvBuckets[pref.b] !== undefined) fBucket.value = pref.b;
-    if (pref.s) fSource.value = pref.s;
-    if (pref.q) fSearch.value = pref.q;
-
-    c.append(
-      el("div", "hstack", [fMonth, fBucket, fSource, fSearch, count]),
-      host,
-    );
-
-    let sortKey = "dt", sortDir = -1, seq = 0;
-    let current = [];
-
-    async function load() {
-      const mine = ++seq;
-      // `keepMonth` holds a stored month that this range cannot display. It is
-      // not applied, and it is not destroyed either — leaving the range puts it
-      // back. Everything else is exactly what the controls now say.
-      persist({ m: fMonth.value || keepMonth, b: fBucket.value,
-        s: fSource.value, q: fSearch.value });
-      count.textContent = "loading…";
-      const filters = {};
-      if (fBucket.value) filters.bucket = fBucket.value;
-      if (fSource.value) filters.source = fSource.value;
-      if (fSearch.value.trim()) filters.q = fSearch.value.trim();
-      if (fMonth.value) filters.month = fMonth.value;
-      else if (oneMonth()) filters.month = oneMonth();
-
-      let res;
-      try {
-        res = await loadTx(filters);
-      } catch (e) {
-        if (mine !== seq) return;
-        clear(host).appendChild(el("div", "errstate",
-          "Could not read the ledger: " + String(e.message || e)));
-        count.textContent = "";
-        return;
-      }
-      if (mine !== seq) return;                    // a later keystroke won
-      let out = res.rows || [];
-      if (!fMonth.value && !oneMonth() && !isAll()) out = out.filter((x) => inRange(x.m));
-      current = out;
-      draw();
-    }
-
-    function draw() {
-      const out = current.slice().sort((a, b) => {
-        const x = a[sortKey], y = b[sortKey];
-        if (sortKey === "u") return ((Number(x) || 0) - (Number(y) || 0)) * sortDir;
-        return (String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0) * sortDir;
-      });
-      clear(count).append(
-        `${fmt.num(out.length)} transaction${out.length === 1 ? "" : "s"} · sum `,
-        el("b", null, fmt.usd2(sumU(out))),
-      );
-
-      const t = el("table");
-      const hr = el("tr");
-      [["dt", "Date", false], ["b", "Bucket", false], ["t", "Type", false],
-       ["s", "Source", false], ["d", "Description", false], ["u", "Amount", true]]
-        .forEach(([k, label, num]) => {
-          // The arrow said which column was sorted and which way; the markup
-          // said nothing. `aria-sort` on the <th> is how a table states that,
-          // and the button's NAME has to change with its state too — a static
-          // "sort by Date" announces the control as if nothing had happened,
-          // on the column that is already sorted.
-          const active = sortKey === k;
-          const dir = sortDir < 0 ? "descending" : "ascending";
-          const th = el("th", num ? "num" : null);
-          if (active) th.setAttribute("aria-sort", dir);
-          th.appendChild(el("button", {
-            class: "linknum", type: "button",
-            attrs: {
-              "aria-label": active
-                ? `sorted by ${label}, ${dir} — press to reverse`
-                : `sort by ${label}`,
-            },
-            on: { click: () => {
-              if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = -1; }
-              draw();
-            } },
-          }, label + (active ? (sortDir < 0 ? " ▼" : " ▲") : "")));
-          hr.appendChild(th);
-        });
-      t.appendChild(el("thead", null, hr));
-
-      const tb = el("tbody");
-      out.slice(0, 600).forEach((x) => {
-        tb.appendChild(el("tr", null, [
-          el("td", "muted", x.dt),
-          el("td", null, el("span", "chip " + (x.b || ""), BLABEL[x.b] || x.b || "—")),
-          el("td", null, x.t || el("span", "dash", "—")),
-          el("td", "muted", x.s || el("span", "dash", "—")),
-          el("td", null, x.d || el("span", "dash", "—")),
-          el("td", "num " + (x.u >= 0 ? "pos" : "neg"), fmt.usd2(x.u)),
-        ]));
-      });
-      t.appendChild(tb);
-
-      clear(host);
-      if (!out.length) {
-        host.appendChild(emptyState(
-          "No transaction matches those filters — widen them above.", { icon: "search" }));
-        return;
-      }
-      const wrap = el("div", { class: "tablewrap", style: { maxHeight: "480px" } }, t);
-      host.appendChild(wrap);
-      if (out.length > 600) {
-        host.appendChild(el("div", "muted small",
-          `Showing the first 600 of ${fmt.num(out.length)} rows in this selection`
-          + ` (the sum above covers all ${fmt.num(out.length)}). Narrow the`
-          + ` filters to see the rest.`));
-      }
-    }
-
-    [fMonth, fBucket, fSource].forEach((s) => s.addEventListener("change", load));
-    let typing = null;
-    fSearch.addEventListener("input", () => {
-      clearTimeout(typing);
-      typing = setTimeout(load, 220);            // the search runs on the server
-    });
-    load();
-    return c;
-  }
-
-  /* ── provenance ─────────────────────────────────────────────────────────── */
-  function provenanceFooter(scoped) {
-    return el("div", "muted small", [
-      `Ledger through `, el("b", null, d.as_of || "?"),
-      ` · ${fmt.num(rows.length)} economic transactions read for these`
-      + ` aggregates (${fmt.num(scoped.length)} in ${rangeLabel()}); drills and`
-      + ` the explorer re-query the server. Computed from the same audited`,
-      el("code", null, "pnl.compute"), ` buckets as `, el("code", null, "bin/finance-pnl"),
-      `, gated on finance-doctor GREEN. Net revenue = revenue + refunds;`
-      + ` operating profit is after platform fees, taxes, payroll and opex;`
-      + ` owner draws are equity, below the line; transfers, sweeps and card`
-      + ` settlements are excluded as non-economic. Cash is point-in-time and`
-      + ` is never scoped by the range.`,
-    ]);
   }
 
   rerender();

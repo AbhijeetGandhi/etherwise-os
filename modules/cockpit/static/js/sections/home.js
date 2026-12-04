@@ -56,11 +56,13 @@ function hero(h, ctx) {
     ` ${MON(mo.last_month)} closed at ${money.usd(mo.last_month_usd)}.`,
   ]);
   const trio = el("div", "hm-trio", [
-    el("button", { type: "button", on: { click: () => ctx.navigate("money") }, attrs: { title: "Invoices sent and not paid — from your sent invoice emails and their Wise links" } },
+    // Owed and On its way both open Money › Owed to you (phase 2): it lists the
+    // open invoices AND the payments still in transit, row by row.
+    el("button", { type: "button", on: { click: () => ctx.navigate("money", "view=owed") }, attrs: { title: "Invoices sent and not paid — from your sent invoice emails and their Wise links" } },
       [el("div", "k", "Owed to you"), el("div", { class: "v hm-num " + (m.owed.late_usd > 0 ? "hm-warn" : "") }, money.usd(m.owed.usd, true))]),
-    el("button", { type: "button", on: { click: () => ctx.navigate("money") }, attrs: { title: "Paid by the client, not in the bank yet (PayPal, Razorpay)" } },
+    el("button", { type: "button", on: { click: () => ctx.navigate("money", "view=owed") }, attrs: { title: "Paid by the client, not in the bank yet (PayPal, Razorpay)" } },
       [el("div", "k", "On its way"), el("div", "v hm-num", money.usd(m.in_transit.usd, true))]),
-    el("button", { type: "button", on: { click: () => ctx.navigate("money") } },
+    el("button", { type: "button", on: { click: () => ctx.navigate("money", "view=cash") } },
       [el("div", "k", "Cash"), el("div", "v hm-num", money.k(m.cash))]),
   ]);
   const s = m.months;
@@ -163,7 +165,12 @@ function whoPays(h, ctx) {
   const over = top.filter((x) => x.share > 25);
   return card("Who pays you", `last 90 days · ${money.k(h.money.concentration_total)}`, [
     ...top.map((x) => el("div", "hm-share", [
-      el("div", "row", [el("span", null, x.client), el("span", "hm-num", [el("b", null, money.k(x.usd)), " ", el("span", "hm-muted", x.share + "%")])]),
+      el("div", "row", [
+        // a registered client opens its own page; a payer the registry lacks stays text
+        x.client_id ? el("button", { class: "hm-link", type: "button", attrs: { title: `Open ${x.client}` },
+          on: { click: () => ctx.navigate("clients", "client=" + encodeURIComponent(x.client_id)) } }, x.client)
+          : el("span", null, x.client),
+        el("span", "hm-num", [el("b", null, money.k(x.usd)), " ", el("span", "hm-muted", x.share + "%")])]),
       el("div", "bar", [el("i", { class: x.share > 25 ? "over" : "", style: { width: Math.min(100, x.share * 2) + "%" } }), el("b", { style: { left: "50%" }, attrs: { title: "25% line" } })]),
     ])),
     over.length ? el("div", "hm-callout warn", `${over.map((x) => x.client).join(" and ")} ${over.length > 1 ? "are each" : "is"} above your 25% line — together ${Math.round(over.reduce((a, b) => a + b.share, 0))}% of the last 90 days.`) : null,
@@ -207,11 +214,23 @@ function delivery(h, ctx) {
   if (a.available) {
     blocks.push(el("div", "hm-kicker", "Client automations (Ops)"));
     blocks.push(el("div", { style: { margin: "6px 0 4px" } }, [
-      el("b", { class: "hm-num " + (a.stuck ? "hm-bad" : "hm-good") }, `${a.stuck} stuck`), el("span", "hm-muted hm-small", ` more than ${a.stuck_hours} h · `),
+      // the count opens Systems, whose Client automations card lists each one
+      el("button", { class: "hm-link", type: "button",
+        attrs: { title: "Every client automation, stuck and new — Systems" },
+        on: { click: () => ctx.navigate("activity") } }, el("b", { class: "hm-num " + (a.stuck ? "hm-bad" : "hm-good") }, `${a.stuck} stuck`)),
+      el("span", "hm-muted hm-small", ` more than ${a.stuck_hours} h · `),
       el("b", "hm-num", `${a.new} new`), el("span", "hm-muted hm-small", ` · ${a.resolved_7d} fixed themselves this week${a.median_minutes_to_fix ? ` (median ${Math.round(a.median_minutes_to_fix / 60 * 10) / 10} h)` : ""}`)]));
     if (a.by_client && a.by_client.length) {
-      blocks.push(el("div", "hm-chips", a.by_client.slice(0, 6).map((c) => el("span", { class: "hm-chip " + (c.stuck ? "bad" : "warn") },
-        `${c.name}: ${c.stuck ? c.stuck + " stuck" : ""}${c.stuck && c.new ? ", " : ""}${c.new ? c.new + " new" : ""}`))));
+      // a chip opens that client's Automations tab (an Ops client the registry
+      // does not hold yet — registry_id null — stays a plain chip)
+      blocks.push(el("div", "hm-chips", a.by_client.slice(0, 6).map((c) => {
+        const txt = `${c.name}: ${c.stuck ? c.stuck + " stuck" : ""}${c.stuck && c.new ? ", " : ""}${c.new ? c.new + " new" : ""}`;
+        const cls = "hm-chip " + (c.stuck ? "bad" : "warn");
+        return c.registry_id
+          ? el("button", { class: cls + " hm-chip-btn", type: "button", attrs: { title: `Open ${c.name} › Automations` },
+            on: { click: () => ctx.navigate("clients", `client=${encodeURIComponent(c.registry_id)}&tab=automations`) } }, txt)
+          : el("span", { class: cls }, txt);
+      })));
     }
   } else {
     blocks.push(el("div", "hm-small hm-muted", "Client automations: Ops groups every Make failure into one incident per automation. They show here once the Ops sync runs."));

@@ -1,0 +1,166 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   systems.css — Systems › Systems, every system grouped by where its data
+   comes from (the redesign's phase 2b, 2026-12-04; js/sections/systems_view.js).
+   Tokens only (tokens.css rule 1: no colour literal outside that file), so
+   light and dark are peers. Every selector is prefixed sy- so nothing leaks
+   into the other sections.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.sy { display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* ── the header's counts (each one drills) ────────────────────────────────── */
+.sy-ln.ok  { color: var(--success); }
+.sy-ln.bad { color: var(--destructive); }
+
+/* ── the line on top: what needs a look ───────────────────────────────────── */
+.sy-top {
+  display: flex; align-items: flex-start; gap: 10px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted);
+  padding: 12px 14px; font-size: var(--text-sm); line-height: 1.55;
+}
+.sy-top > .ico { flex: none; margin-top: 2px; }
+.sy-top.warn { background: var(--warning-soft); border-color: var(--warning-border); }
+.sy-top.warn > .ico { color: var(--warning); }
+.sy-top.info { background: var(--info-soft); border-color: var(--info-border); }
+.sy-top.info > .ico { color: var(--info); }
+.sy-top.good { background: var(--success-soft); border-color: var(--success-border); }
+.sy-top.good > .ico { color: var(--success); }
+.sy-jump {
+  font: inherit; font-weight: 650; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px;
+}
+.sy-jump:hover { text-decoration-color: currentColor; }
+.sy-jump:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+
+/* ── a family card ────────────────────────────────────────────────────────── */
+.sy-fam {
+  background: var(--card); color: var(--card-foreground);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden;
+}
+.sy-fh { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.sy-ficon {
+  width: 34px; height: 34px; border-radius: 9px; flex: none; display: grid; place-items: center;
+  background: var(--muted); color: var(--muted-foreground); border: 1px solid var(--border);
+}
+.sy-fname { min-width: 0; }
+.sy-fname h3 { margin: 0; font-size: var(--text-base); font-weight: 650; letter-spacing: -0.005em; }
+.sy-fread { font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 2px; line-height: 1.45; }
+.sy-pill {
+  margin-left: auto; flex: none; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: 600;
+  padding: 3px 10px; border-radius: var(--radius-full);
+  border: 1px solid var(--border); background: var(--muted); color: var(--muted-foreground);
+}
+.sy-pill.ok   { background: var(--success-soft); border-color: var(--success-border); color: var(--success); }
+.sy-pill.warn { background: var(--warning-soft); border-color: var(--warning-border); color: var(--warning); }
+.sy-pill.bad  { background: var(--destructive-soft); border-color: var(--destructive-border); color: var(--destructive); }
+.sy-pill.info { background: var(--info-soft); border-color: var(--info-border); color: var(--info); }
+
+/* ── the rows: dot · system · reads · runs · feeds · newest data · run ────── */
+.sy-cols, .sy-row {
+  display: grid;
+  grid-template-columns: 12px minmax(200px, 1.45fr) minmax(140px, 1.05fr) minmax(104px, .75fr) minmax(150px, 1.15fr) 124px 80px;
+  column-gap: 16px; align-items: start; padding: 11px 18px;
+}
+.sy-cols {
+  padding-top: 7px; padding-bottom: 7px; border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.sy-cols > span:nth-child(6), .sy-cols > span:nth-child(7) { text-align: right; }
+.sy-row { border-bottom: 1px solid var(--border); font-size: var(--text-sm); line-height: 1.45; }
+.sy-row:last-child { border-bottom: 0; }
+.sy-row.attn.warn { background: color-mix(in srgb, var(--warning-soft) 55%, transparent); }
+.sy-row.attn.bad  { background: color-mix(in srgb, var(--destructive-soft) 55%, transparent); }
+.sy-row.attn.info { background: color-mix(in srgb, var(--info-soft) 55%, transparent); }
+
+.sy-dot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-top: 5px;
+  background: var(--success); box-shadow: 0 0 0 3px var(--success-soft);
+}
+.sy-dot.warn { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
+.sy-dot.bad  { background: var(--destructive); box-shadow: 0 0 0 3px var(--destructive-soft); }
+.sy-dot.info { background: var(--info); box-shadow: 0 0 0 3px var(--info-soft); }
+.sy-dot.off  { background: var(--border-strong); box-shadow: 0 0 0 3px var(--muted); }
+
+.sy-who { min-width: 0; }
+.sy-name {
+  font: inherit; font-weight: 600; color: var(--foreground); text-align: left;
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+.sy-name:hover { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.sy-name:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+.sy-state { font-size: var(--text-xs); margin-top: 2px; line-height: 1.45; }
+.sy-state b { font-weight: 650; }
+.sy-state.ok   { color: var(--success); }
+.sy-state.warn { color: var(--warning); }
+.sy-state.bad  { color: var(--destructive); }
+.sy-state.info { color: var(--info); }
+.sy-state.off  { color: var(--muted-foreground); }
+.sy-quote {
+  font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 3px; line-height: 1.45;
+  border-left: 2px solid var(--border-strong); padding-left: 8px; overflow-wrap: anywhere;
+}
+.sy-note { font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 3px; line-height: 1.45; }
+.sy-warnlink {
+  font: inherit; font-size: var(--text-xs); color: var(--muted-foreground);
+  background: none; border: 0; padding: 0; margin-top: 3px; cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.sy-warnlink:hover { color: var(--foreground); }
+
+.sy-cell { min-width: 0; color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.5; padding-top: 1px; }
+.sy-k { display: none; }                         /* the column's name, shown only when stacked */
+.sy-feeds { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.sy-feed {
+  font: inherit; font-size: 11px; line-height: 1.5; white-space: nowrap; cursor: pointer;
+  padding: 0 7px; border-radius: var(--radius-full);
+  border: 1px solid var(--border); background: var(--muted); color: var(--foreground);
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.sy-feed:hover { background: var(--accent); border-color: var(--border-strong); }
+.sy-feed:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.sy-also { font-size: 11px; color: var(--muted-foreground); }
+
+.sy-last { text-align: right; font-size: var(--text-xs); line-height: 1.5; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.sy-last > div:first-child { color: var(--foreground); }
+.sy-last .sy-warnv, .sy-warnv { color: var(--warning); font-weight: 600; }
+.sy-muted { color: var(--muted-foreground); font-size: var(--text-xs); }
+.sy-run { display: flex; justify-content: flex-end; }
+.sy-run .runbtn { flex-direction: column; align-items: flex-end; gap: 4px; }
+.sy-run .runbtn-status { text-align: right; max-width: 150px; }
+.sy-norun { font-size: 11px; color: var(--muted-foreground); padding-top: 3px; cursor: help; }
+
+/* ── client automations ───────────────────────────────────────────────────── */
+.sy-autobody { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+.sy-autosum { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap;
+  font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.sy-zero { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.sy-unm {
+  font-size: 11px; color: var(--warning); margin-left: 6px; white-space: nowrap;
+}
+
+/* ── the footnote legend ──────────────────────────────────────────────────── */
+.sy-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0;
+  font-size: var(--text-xs); color: var(--muted-foreground); }
+.sy-leg { display: inline-flex; align-items: center; gap: 7px; }
+.sy-leg .sy-dot { margin-top: 0; width: 8px; height: 8px; box-shadow: none; }
+
+/* ── one system's details (inside the drill panel) ────────────────────────── */
+.sy-facts { display: flex; flex-direction: column; gap: 9px; padding: 4px 0 6px; }
+.sy-fact { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; font-size: var(--text-sm); line-height: 1.5; }
+.sy-fk { color: var(--muted-foreground); font-size: var(--text-xs); padding-top: 2px; }
+.sy-fv { min-width: 0; overflow-wrap: anywhere; }
+.sy-drillact { padding-top: 4px; }
+
+/* ── narrower screens: the row stacks under its name ──────────────────────── */
+@media (max-width: 1100px) {
+  .sy-cols { display: none; }
+  .sy-row { grid-template-columns: 12px minmax(0, 1fr) auto; row-gap: 4px; }
+  .sy-row > .sy-who { grid-column: 2; }
+  .sy-row > .sy-cell { grid-column: 2; }
+  .sy-row > .sy-last { grid-column: 3; grid-row: 1; }
+  .sy-row > .sy-run { grid-column: 3; grid-row: 2 / span 3; align-items: flex-start; }
+  .sy-k { display: inline; font-weight: 600; color: var(--foreground); }
+  .sy-cell .sy-feeds { display: inline-flex; }
+}
