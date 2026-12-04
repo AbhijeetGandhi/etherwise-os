@@ -84,6 +84,12 @@ clients:
       - Felix Adrian
       - Thomas Charlier
       - Jackson Ly
+      # Openlaw GmbH is the company behind Beglaubigt — Abhijeet, 2026-12-04:
+      # "openlaw is the beglaubigt". Ops files its Make automations under the
+      # client id openlaw-gmbh, so this is what attributes them here.
+      - Openlaw GmbH
+      - Openlaw
+      - openlaw-gmbh
     scope_notes: "Jackson Ly is beglaubigt-side, confirmed by Abhijeet 2026-08-14 and by his address jackson@beglaubigt.de (proof-points, email/19f5fd156893e978). He is on 18 attributed beglaubigt calls. RESOLVED 2026-08-14 — fathom/163477950 (src 1832, 2026-07-14) was filed under netfly by fathom_classifier:high, a MODEL verdict; Abhijeet answered 'yes jackson is beglaubig' and it was RE-POINTED here, moving 14 facts out of netfly. The evidence on the call itself: Jackson is its only external speaker; Abhijeet says 'i messaged yannis about that' (Yannis = Ioannis Pirigkos, this client's lead) and at 00:38:10 'I have the Google login of Ioannis and I am not able to log into Dialpad with his account' — the Dialpad account being automated is Ioannis's. The classifier had only HubSpot-to-Dialpad vocabulary, which netfly and beglaubigt share. The event carries resolved_by='hand', so no retroactive rule may re-open it."
     clickup: beglaubigt.de
     slack:
