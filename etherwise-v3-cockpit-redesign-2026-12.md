@@ -5,7 +5,11 @@
 database (4 Dec 06:03 IST) served by a throwaway cockpit on a dummy token. Nothing in the cockpit, the
 database or any outside system was changed.
 
-**Status: PROPOSAL — waiting for his answers to §7.** Nothing here is built.
+**Status: HE PICKED A (4 Dec). PHASE 1 BUILT the same evening** — Home, the Work board, the new nav,
+Owed to you (invoices rail), the 14-day promise rule, Ops as the hours source (waiting for its API key).
+His answers to §7 and what was built: BUILD_BRIEF.md, "COCKPIT REDESIGN, PHASE 1". Changes against this
+spec: the weekly money goal became a rolling 4 weeks plus a month projection (clients pay fortnightly);
+the automations goal became "0 stuck more than 2 days" read from Ops incidents; promises are his only.
 
 **The clickable prototype (his real numbers, all three directions):**
 `~/Desktop/Etherwise/reports/cockpit-redesign-2026-12/cockpit-redesign.html` — one self-contained file, no

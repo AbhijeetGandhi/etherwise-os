@@ -1,0 +1,12 @@
+{"data": {"id": "24", "name": "Hermon", "color": null, "icon": null, "clients": [{"id": "hermon", "name": "Hermon"}], "series": {"name": "Hermon {number}", "daysPerSprint": 14, "stopsAfterThisSprint": false}, "currentSprint": {"id": "105", "number": 26, "name": "Hermon 26 (11/23 - 12/6)", "color": null, "icon": null, "startDay": "2026-11-23", "endDay": "2026-12-06", "phase": "current", "url": "https://ops.etherwise.io/work/24/sprints/105"}, "url": "https://ops.etherwise.io/work/24",
+ "sprints": [
+  {"id": "105", "number": 26, "name": "Hermon 26 (11/23 - 12/6)", "color": null, "icon": null, "startDay": "2026-11-23", "endDay": "2026-12-06", "phase": "current", "tasks": 240, "url": "https://ops.etherwise.io/work/24/sprints/105"},
+  {"id": "99", "number": 25, "name": "Hermon 25 (11/9 - 11/22)", "color": null, "icon": null, "startDay": "2026-11-09", "endDay": "2026-11-22", "phase": "ended", "tasks": 266, "url": "https://ops.etherwise.io/work/24/sprints/99"},
+  {"id": "92", "number": 24, "name": "Hermon 24 (10/26 - 11/8)", "color": null, "icon": null, "startDay": "2026-10-26", "endDay": "2026-11-08", "phase": "ended", "tasks": 203, "url": "https://ops.etherwise.io/work/24/sprints/92"},
+  {"id": "125", "number": 2, "name": "Hermon 2 (12/29 - 1/11)", "color": null, "icon": null, "startDay": "2025-12-29", "endDay": "2026-01-11", "phase": "ended", "tasks": 13, "url": "https://ops.etherwise.io/work/24/sprints/125"}
+ ],
+ "projects": [
+  {"id": "97", "name": "e-Skool new website", "description": "e-Skool's new marketing site for e-skool.nl (Astro on Vercel): Raimon's copy, team page, forms sending leads to Hermon, and go-live.", "color": null, "icon": null, "done": false, "doneAt": null, "tasks": 7, "url": "https://ops.etherwise.io/work/24/projects/97"},
+  {"id": "80", "name": "Educate Property", "description": "Educate Property's Close stage script, Make automations moving to the script, and Close views.", "color": null, "icon": null, "done": false, "doneAt": null, "tasks": 111, "url": "https://ops.etherwise.io/work/24/projects/80"}
+ ],
+ "waitingForASprint": 0, "whoSees": {"staffIds": ["66523fe6-c4b5-4871-a33a-01d02bfd7176", "1c7f83d0-e83e-4d7e-9f0e-46bf9ac9f48a"], "clientVisible": false, "clientAccountIds": []}}}

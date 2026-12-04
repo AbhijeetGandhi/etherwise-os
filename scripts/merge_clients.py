@@ -93,6 +93,12 @@ _PLAN = [
     ("hours_periods.client_id", "hours_periods", "client_id"),
     # migration 042: the tasks the weekly client report is built from
     ("hours_tasks.client_id", "hours_tasks", "client_id"),
+    # migration 050 (Ops, 2026-12-04): which client an automation incident and
+    # the daily fleet figures belong to
+    ("ops_incidents.client_id", "ops_incidents", "client_id"),
+    ("ops_fleet.client_id", "ops_fleet", "client_id"),
+    # migration 051 (invoices): who owes the money
+    ("invoices.client_id", "invoices", "client_id"),
 ]
 
 # display-name columns that ride along with the id in the same table
@@ -143,6 +149,12 @@ _FOREIGN = {
     ("transactions", "dedup_key"): "ledger identity, never a client id",
     # migration 039 (the sales engine)
     ("job_snapshots", "client_last_activity"): "a time off the job post, not an id",
+    # migration 050 (Ops): Ops' own client namespace and display name
+    ("ops_incidents", "ops_client_id"): "Ops' client id (its own namespace), not a registry slug",
+    ("ops_incidents", "client_name"): "Ops' display name, refreshed every sync",
+    ("ops_fleet", "ops_client_id"): "Ops' client id (its own namespace), not a registry slug",
+    ("ops_fleet", "client_name"): "Ops' display name, refreshed every sync",
+    ("ops_incidents", "shared_with_client"): "a flag (is the automation in the client's portal), not an id",
     ("reactivation_log", "client_id"): "the weekly win-back log, keyed (client, week):"
                                        " moving it could collide two halves drafted"
                                        " the same week, so the old id's weeks stay"

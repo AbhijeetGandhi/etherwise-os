@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.etherwise.v3.finance-invoices</string>
+  <!-- INVOICES RAIL (2026-12-04) — PROPOSED, NOT LOADED. Reads the invoices
+       he SENT (contact@ through the Gmail API, the personal inboxes' Sent
+       folder over IMAP, readonly) and one plain GET per open Wise pay link
+       (https://wise.com/pay/r/... only; modules/finance/invoices.py refuses
+       any other method, host or path before it opens a socket). Writes only
+       the invoices + invoice_mails tables: "Owed to you".
+
+       Interpreter FIRST, script as an ARGUMENT: launchd cannot exec a file on
+       the Desktop directly (TCC).
+
+       06:35 and 18:35 IST: after the money mail rails (06:00-06:25), so a
+       payment that landed overnight is in the ledger before closed invoices
+       are matched to it; the evening run catches the day's invoices. Each run
+       re-reads SCAN_DAYS of mail (overlapping, idempotent on the email and
+       the link) and only the OPEN and never-read links — a paid or cancelled
+       link is never asked again. The first run reads FIRST_RUN_DAYS of mail
+       and every link once, 4 s apart; if Wise still says "too many requests"
+       the rest wait for the next run.
+
+       BEFORE LOADING: migration 051 released (moved from
+       core/migrations/staged/ AND applied with python3 -m core.db in the same
+       step), the SOURCES entry and the cockpit's RERUN_JOBS entry added, and
+       this file moved from launchd/proposed/ to launchd/. Then:
+         cp launchd/io.etherwise.v3.finance-invoices.plist ~/Library/LaunchAgents/
+         launchctl load -w ~/Library/LaunchAgents/io.etherwise.v3.finance-invoices.plist -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python</string>
+    <string>bin/finance-invoices</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/abhijeet/Desktop/Etherwise/etherwise-v3</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key><string>/Users/abhijeet/Desktop/Etherwise/etherwise-v3</string>
+    <key>PATH</key><string>/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/abhijeet/Library/Logs/Etherwise-v3/finance-invoices.log</string>
+  <key>StandardErrorPath</key><string>/Users/abhijeet/Library/Logs/Etherwise-v3/finance-invoices.log</string>
+  <key>RunAtLoad</key><false/>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>35</integer></dict>
+    <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>35</integer></dict>
+  </array>
+</dict>
+</plist>

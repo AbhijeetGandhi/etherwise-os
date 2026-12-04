@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Invoices he has sent + whether each Wise pay link is still asking -> `invoices`
+("Owed to you"). Reads mail and pay-link pages; never sends, never pays.
+
+    PYTHONPATH=. python3 bin/finance-invoices --dry-run              # read, write NOTHING
+    PYTHONPATH=. python3 bin/finance-invoices --dry-run --no-fetch   # ... and no pay-link GETs
+    PYTHONPATH=. python3 bin/finance-invoices --days 60              # widen the mail window
+    PYTHONPATH=. python3 bin/finance-invoices                        # the scheduled run
+
+Mail: contact@ through the Gmail API, the personal inboxes over IMAP (their
+Sent folder, readonly, BODY.PEEK). Pages: one plain GET per open or unread
+link, https://wise.com/pay/r/... only, a short pause between them. Then each
+closed link is matched to the ledger receipt that paid it. The first run reads
+FIRST_RUN_DAYS of mail, later runs SCAN_DAYS (overlapping: idempotent on the
+email and the link). See modules/finance/invoices.py.
+
+--dry-run writes NOTHING to the live database — no runs row either. The live
+ledger is read through a query_only connection and copied into an in-memory
+database built from migration 051 (still STAGED), and the whole run happens
+there; what it would have written is printed. The real run needs 051 released
+and stops, before any network, if it is not.
+"""
+from __future__ import annotations
+
+import argparse
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import config, db, registry, runner                # noqa: E402
+from modules.finance import invoices as inv                  # noqa: E402
+from modules.finance import money                            # noqa: E402
+
+TASK_NAME = "finance_invoices"
+
+
+def _today() -> str:
+    return datetime.now(config.TZ).strftime("%Y-%m-%d")
+
+
+def read_only(path) -> sqlite3.Connection:
+    """The live database, for reading only: a normal open (a mode=ro URI fails
+    whenever the WAL side files are absent) with PRAGMA query_only, and never a
+    path that does not exist — connecting would create it."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"no database at {p}")
+    conn = sqlite3.connect(str(p), timeout=10)
+    conn.execute("PRAGMA query_only=ON")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def receipt_client(reg, conn):
+    """row -> client id for a ledger revenue row, by the COCKPIT'S OWN
+    attribution (the ledger name steps, then the registry), so "paid by
+    Horizons" here means exactly what the Clients tab means by it — one
+    computation, not a second copy that could disagree with it."""
+    from modules.cockpit import data as cd
+    try:
+        title_map, id_map = cd._contract_maps(conn)
+    except sqlite3.Error:
+        title_map, id_map = {}, {}
+
+    def who(row):
+        return cd._registry_id(cd._ledger_name(row, title_map, id_map), reg)
+    return who
+
+
+# ── printing ─────────────────────────────────────────────────────────────────
+
+def _amount(minor, ccy) -> str:
+    return "amount unknown" if minor is None else f"{money.fmt(minor)} {ccy or '?'}"
+
+
+def _who(reg, cid, billed) -> str:
+    name = reg.canonical(cid) if (reg is not None and cid) else None
+    return name or f"? {billed or 'no recipient'}"
+
+
+def _state(r) -> str:
+    if r["state"] == inv.CLOSED:
+        s = f"closed/{r['closed_reason'] or 'no reason given'}"
+        return s + (f", paid {r['paid_on']}" if r["paid_txn_key"] else "")
+    return r["state"] + (" (read failed)" if r["check_error"] else "")
+
+
+def print_register(conn, reg, rep, *, dry: bool) -> None:
+    rows = [dict(r) for r in conn.execute("SELECT * FROM invoices ORDER BY issued_on, id")]
+    new = set(rep["ingest"]["inserted"])
+    print(f"\n{'WOULD WRITE' if dry else 'INVOICES'}: {len(rows)} invoice(s)"
+          f" — {len(new)} new{' (dry run: nothing written)' if dry else ''}")
+    for r in rows:
+        mark = "+" if r["id"] in new else " "
+        print(f" {mark} {r['issued_on']}  {_who(reg, r['client_id'], r['billed_to'])[:26]:26}"
+              f" {(r['period_label'] or '-')[:16]:16} {_amount(r['amount_minor'], r['currency']):>16}"
+              f"  {_state(r):24} {r['invoice_no'] or '-':13} {r['mailbox'] or '':9} {r['id']}")
+        if r["wise_issued_on"] and (r["wise_issued_on"] != r["issued_on"]
+                                    or (r["wise_due_on"] and r["wise_due_on"] != r["due_on"])):
+            print(f"      Wise's own dates: issued {r['wise_issued_on']}, due {r['wise_due_on'] or '-'}"
+                  f" (emailed {r['issued_on']}, due by our terms {r['due_on']})")
+        if r["check_error"]:
+            print(f"      ! {r['check_error'][:160]}")
+
+
+def print_owed(snap, reg) -> None:
+    print(f"\nOWED TO YOU as of {snap['as_of']}:")
+    if not snap["invoices"]:
+        print("   nothing open")
+    for ccy, t in snap["totals"].items():
+        aging = " | ".join(f"{k} {money.fmt(v)}" for k, v in t["buckets"].items() if v)
+        print(f"   {money.fmt(t['amount_minor'])} {ccy} across {t['count']} invoice(s)   [{aging}]")
+    for i in snap["invoices"]:
+        print(f"   - {_who(reg, i['client_id'], i['billed_to'])[:26]:26} {(i['period_label'] or '-')[:16]:16}"
+              f" {_amount(i['amount_minor'], i['currency']):>16}  issued {i['issued_on']}"
+              f" ({i['days_outstanding']}d), due {i['due_on']}"
+              + (f", {i['days_late']}d late" if i["days_late"] else "")
+              + f"  [{i['bucket']}]  {i['invoice_no'] or ''}"
+              + (f"  sent {i['reminders'] + 1}x, last {i['last_sent_on']}" if i["reminders"] else ""))
+    for u in snap["unverified"]:
+        print(f"   ? not read yet: {_who(reg, u['client_id'], u['billed_to'])} {u['period_label'] or ''}"
+              f" issued {u['issued_on']} {u['id']}" + (f" — {u['check_error'][:100]}" if u["check_error"] else ""))
+
+
+def print_findings(rep, problems) -> None:
+    for box, why in problems:
+        print(f"!! {box} could not be read: {why}")
+    for u in rep["ingest"]["untracked"]:
+        print(f"   ~ {u['sent_on']} {u['mailbox']}: {u['subject']!r} has no pay link"
+              f"{' (' + ', '.join(u['invoice_nos']) + ')' if u['invoice_nos'] else ''}"
+              " — sent as a PDF only; this rail cannot see whether it was paid")
+    p = rep["pages"]
+    print(f"pay links read: {p['checked']} of {rep.get('targets', 0)} due a read")
+    if rep.get("rate_limited"):
+        print(f"   ~ Wise said 'too many requests' — stopped asking; {len(rep['not_read'])} link(s)"
+              " keep their last state and are read on the next run")
+    for e in p["errors"]:
+        print(f"!! {e['id']}: {e['error'][:160]}")
+    for u in p["unknown"]:
+        print(f"!! {u['id']}: page not recognised — {'; '.join(u['notes'])[:160]}")
+    for f in p["foreign"]:
+        print(f"!! {f['id']}: asks money for {f['requester']!r}, not us — not counted as owed")
+    for r in p["reopened"]:
+        print(f"!! {r['id']}: was closed ({r['was']}), the page now reads {r['now']} — kept closed")
+    for c in p["closed"]:
+        if c["was"] == inv.OPEN:
+            print(f"   = {c['id']} closed since the last read ({c['reason'] or 'no reason given'})")
+    for m in rep["match"]["matched"]:
+        print(f"   = {m['id']} paid by {m['receipt']} on {m['paid_on']} ({m['how']})")
+    for m in rep["match"]["ref_amount_mismatch"]:
+        print(f"!! {m['id']} ({m['invoice_no']}): a receipt names it but for a different amount:"
+              f" {', '.join(m['receipts'])}")
+    for u in rep["paid_not_in_ledger"]:
+        print(f"!! {u['id']}: Wise says PAID ({_amount(u['amount_minor'], u['currency'])}) and no"
+              " receipt in the ledger yet")
+
+
+# ── the two runs ─────────────────────────────────────────────────────────────
+
+def _days(args, conn) -> int:
+    if args.days:
+        return args.days
+    first = not conn.execute("SELECT 1 FROM invoices LIMIT 1").fetchone()
+    return inv.FIRST_RUN_DAYS if first else inv.SCAN_DAYS
+
+
+def dry_run(args, *, db_path=None, collect=None, fetch=None, reg=None, now=None) -> dict:
+    """Everything the real run does, on an in-memory copy. Writes nothing to
+    the live database and needs nothing new in it."""
+    live = read_only(db_path or config.DB_PATH)
+    try:
+        mem = inv.memory_db(ledger_from=live)
+        reg = reg or registry.load()
+        who = receipt_client(reg, live)
+    finally:
+        live.close()
+    days = _days(args, mem)
+    today = (now or datetime.now(timezone.utc)).astimezone(config.TZ).strftime("%Y-%m-%d")
+    print(f"DRY RUN — reading {days} days of sent mail; the live database is only read")
+    mails, problems = (collect or inv.collect_mail)(days)
+    print(f"sent mails read: {len(mails)}" + (f"; unreadable mailboxes: {len(problems)}" if problems else ""))
+    rep = inv.run(mem, mails, reg=reg, today=today, now=now, fetch=fetch,
+                  read_links=not args.no_fetch, who=who)
+    print_findings(rep, problems)
+    print_register(mem, reg, rep, dry=True)
+    snap = inv.owed(mem, today)
+    print_owed(snap, reg)
+    return {"report": rep, "owed": snap, "problems": problems, "db": mem}
+
+
+def _live(ctx, args) -> dict:
+    dbp = ctx.db_path or config.DB_PATH
+    conn = db.connect(dbp)
+    try:
+        inv.require_schema(conn, dbp)              # stop BEFORE any network if 051 is not applied
+        days = _days(args, conn)
+    finally:
+        conn.close()
+    mails, problems = inv.collect_mail(days)
+    reg = registry.load()
+    today = _today()
+    conn = db.connect(dbp)
+    try:
+        rep = inv.run(conn, mails, reg=reg, today=today, now=datetime.now(timezone.utc),
+                      read_links=not args.no_fetch, who=receipt_client(reg, conn))
+        print_findings(rep, problems)
+        print_register(conn, reg, rep, dry=False)
+        snap = inv.owed(conn, today)
+        print_owed(snap, reg)
+    finally:
+        conn.close()
+
+    p = rep["pages"]
+    if problems:
+        ctx.anomaly("invoices_mailbox_unread", "warn",
+                    {"mailboxes": problems, "note": "a mailbox could not be read — invoices sent from"
+                     " it this window are not in Owed to you until it is"})
+    if p["errors"] or p["unknown"]:
+        ctx.anomaly("invoices_link_unreadable", "warn",
+                    {"errors": p["errors"][:10], "unrecognised": p["unknown"][:10],
+                     "note": "a Wise pay-link page could not be read or recognised — that invoice"
+                             " keeps its last known state; read the page and teach"
+                             " modules/finance/invoices.py if Wise changed it"})
+    if p["reopened"] or p["foreign"]:
+        ctx.anomaly("invoices_link_suspect", "warn",
+                    {"reopened": p["reopened"][:10], "foreign": p["foreign"][:10],
+                     "note": "a pay link that closed reads open again, or asks money for someone"
+                             " else — neither is counted as owed"})
+    unattributed = [i["id"] for i in snap["invoices"] if not i["client_id"]]
+    if unattributed:
+        ctx.anomaly("invoices_unattributed", "warn",
+                    {"invoices": unattributed[:10],
+                     "note": "an open invoice whose recipients the client registry does not know —"
+                             " add the domain to that client's emails in config/clients.yaml"})
+    if rep["paid_not_in_ledger"] or rep["match"]["ref_amount_mismatch"]:
+        ctx.anomaly("invoices_paid_not_in_ledger", "warn",
+                    {"paid_not_in_ledger": rep["paid_not_in_ledger"][:10],
+                     "amount_mismatch": rep["match"]["ref_amount_mismatch"][:10],
+                     "note": "Wise says these invoices were paid and the ledger has no receipt for"
+                             " them (or one for a different amount) — the money mail rail may have"
+                             " missed it"})
+    usd = snap["totals"].get("USD", {})
+    return {"days": days, "mails": rep["ingest"]["mails"], "mails_with_links": rep["ingest"]["with_links"],
+            "links": rep["ingest"]["links"], "inserted": len(rep["ingest"]["inserted"]),
+            "updated": len(rep["ingest"]["updated"]), "pages_read": p["checked"],
+            "read_errors": len(p["errors"]) + len(p["unknown"]), "closed_now": len(p["closed"]),
+            "rate_limited": bool(rep["rate_limited"]), "not_read": len(rep["not_read"]),
+            "matched": len(rep["match"]["matched"]), "open": len(snap["invoices"]),
+            "open_usd_minor": usd.get("amount_minor", 0), "unverified": len(snap["unverified"]),
+            "untracked": len(rep["ingest"]["untracked"]), "mailbox_problems": len(problems),
+            "dry_run": False}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true",
+                    help="read mail and pay links, write nothing (an in-memory copy)")
+    ap.add_argument("--days", type=int, default=None,
+                    help=f"mail window (default {inv.FIRST_RUN_DAYS} on the first run, then {inv.SCAN_DAYS})")
+    ap.add_argument("--no-fetch", action="store_true", help="skip the pay-link GETs")
+    args = ap.parse_args(argv)
+    if args.dry_run:
+        dry_run(args)
+        return 0
+    # local tables + read-only mail and pages: nothing for the shadow gate
+    result = runner.run_task(TASK_NAME, lambda ctx: _live(ctx, args), module="system")
+    return 0 if result.status in ("completed", "skipped_empty") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,12 @@
+{"data": {"id": "23", "name": "Globaltize", "color": null, "icon": null, "clients": [{"id": "globaltize", "name": "Globaltize"}], "series": {"name": "Sprint {number}", "daysPerSprint": 7, "stopsAfterThisSprint": false}, "currentSprint": {"id": "111", "number": 11, "name": "Sprint 11 (11/30 - 12/6)", "color": null, "icon": null, "startDay": "2026-11-30", "endDay": "2026-12-06", "phase": "current", "url": "https://ops.etherwise.io/work/23/sprints/111"}, "url": "https://ops.etherwise.io/work/23",
+ "sprints": [
+  {"id": "111", "number": 11, "name": "Sprint 11 (11/30 - 12/6)", "color": null, "icon": null, "startDay": "2026-11-30", "endDay": "2026-12-06", "phase": "current", "tasks": 41, "url": "https://ops.etherwise.io/work/23/sprints/111"},
+  {"id": "104", "number": 10, "name": "Sprint 10 (11/23 - 11/29)", "color": null, "icon": null, "startDay": "2026-11-23", "endDay": "2026-11-29", "phase": "ended", "tasks": 126, "url": "https://ops.etherwise.io/work/23/sprints/104"},
+  {"id": "98", "number": 9, "name": "Sprint 9 (11/16 - 11/22)", "color": null, "icon": null, "startDay": "2026-11-16", "endDay": "2026-11-22", "phase": "ended", "tasks": 168, "url": "https://ops.etherwise.io/work/23/sprints/98"},
+  {"id": "81", "number": 1, "name": "Sprint 1 (8/24 - 8/30)", "color": null, "icon": null, "startDay": "2026-08-24", "endDay": "2026-08-30", "phase": "ended", "tasks": 7, "url": "https://ops.etherwise.io/work/23/sprints/81"}
+ ],
+ "projects": [
+  {"id": "96", "name": "Documents", "description": "Globaltize Documents, the PandaDoc replacement built from Nick's design: documents, templates, signing links and e-signing, the Offer Letter Generator inside it, and the move of every PandaDoc document into it.", "color": null, "icon": null, "done": false, "doneAt": null, "tasks": 11, "url": "https://ops.etherwise.io/work/23/projects/96"},
+  {"id": "102", "name": "Verifications", "description": "The Verifications tool in the Globaltize dashboard: ID checks on Veriff's API, so hiring managers need no Veriff login.", "color": null, "icon": null, "done": false, "doneAt": null, "tasks": 0, "url": "https://ops.etherwise.io/work/23/projects/102"}
+ ],
+ "waitingForASprint": 0, "whoSees": {"staffIds": [], "clientVisible": true, "clientAccountIds": ["346cab04-d3c7-4378-9e53-7875291a89b5"]}}}

@@ -1048,6 +1048,32 @@ SOURCES = (
      "why": "the only source of revenue from clients who pay through our Razorpay"
             " checkout (The Cradle Company since Dec 2026); stale means their weeks"
             " silently stop reaching the P&L"},
+    # Ops (2026-12-04): the team left ClickUp for ops.etherwise.io the same day
+    # ("hours and projects are all going to be through Ops"). Hours, tasks,
+    # sprints and the Make-automation incidents come from its REST API, GET
+    # only. Every 20 min between 10:00 and 04:00 IST; 8h covers the night gap.
+    {"key": "ops_sync", "label": "Ops -> hours, tasks, sprints, automation incidents",
+     "task_name": "ops_sync", "max_age_hours": 8,
+     "degrade_kinds": ("ops_sync_short_read", "ops_sync_folder_failed",
+                       "ops_sync_reconcile_mismatch"),
+     "critical": True, "backs": "hours",
+     "launchd_label": "io.etherwise.v3.ops-sync", "catch_up": True,
+     "why": "the only source of the team's hours, finished tasks and sprint periods"
+            " since 4 Dec 2026 (and of which client automations are failing);"
+            " stale means client reports, the scorecard and Delivery freeze"},
+    # Invoices (2026-12-04, his "yes you are allowed to read all my emails"):
+    # the ledger only knows money that ARRIVED. The invoice emails he sends
+    # (contact@ + inbox 02) carry Wise pay links whose page says "Etherwise is
+    # invoicing <amount>" while unpaid — that is Owed to you. Daily 06:35 +
+    # 18:35 IST; 30h covers a missed evening run.
+    {"key": "invoices", "label": "Invoice emails + Wise pay links -> Owed to you",
+     "task_name": "finance_invoices", "max_age_hours": 30,
+     "degrade_kinds": ("invoices_link_unreadable", "invoices_unattributed",
+                       "invoices_unknown_state", "invoices_paid_not_in_ledger"),
+     "critical": False, "backs": "money",
+     "launchd_label": "io.etherwise.v3.finance-invoices", "catch_up": True,
+     "why": "the only record of money billed and not yet paid; stale means Owed"
+            " to you stops moving when a client pays or a new invoice goes out"},
     # PayPal (2026-11-18): The Cradle Company left Upwork for PayPal invoices
     # (first one paid 17 Nov). The "paid for your invoice" mail on inbox 01 is
     # the only record of that revenue until the bank statement — and the bank
@@ -1536,6 +1562,42 @@ RAZORPAY_MERCHANT_NAMES = ("Etherwise",)
 # call pipeline as Fathom (kb_daily, right after the Fathom poll).
 FIREFLIES_API = "https://api.fireflies.ai/graphql"
 FIREFLIES_KEY_FILE = CREDENTIALS_DIR / "fireflies-api-key.txt"     # mode 600, never in git
+
+# ── Ops (ops.etherwise.io) — hours, tasks, sprints, automation incidents ──────
+# The team moved off ClickUp on 2026-12-04; Jay had migrated ClickUp's history
+# into Ops the day before, so Ops is the ONLY hours source from now on
+# (readers filter hours_* on source='ops'). GET only — modules/ops/client.py
+# refuses any other method before it touches the network.
+# Where hours, tasks and sprint periods come from. 'ops' retires the ClickUp
+# hours sync (bin/hours-sync exits at once) and lets the first clean full Ops
+# read archive the ClickUp rows (modules/ops/sync.py archive_clickup).
+HOURS_SOURCE = "ops"
+OPS_API_BASE = "https://ops.etherwise.io/api/v1"
+OPS_API_KEY_FILE = CREDENTIALS_DIR / "ops-api-key.txt"            # mode 600, never in git
+OPS_AUTH_HEADER = ("Authorization", "Bearer {key}")
+OPS_MIN_INTERVAL_S = 0.55           # Ops allows 120 requests/min
+OPS_SYNC_WINDOW_DAYS = 21           # entries re-read every run (late edits land)
+OPS_FULL_EVERY_HOURS = 24
+OPS_TASK_SPRINTS = 3
+OPS_ACTIVITY_DAYS = 3
+OPS_TASK_LOOKUPS = 60
+OPS_INCIDENT_RANGE = "7d"
+# An open automation incident older than this is "stuck" and gets ONE card;
+# younger ones mostly close on their own (99 of 116 in the week to 4 Dec,
+# median about 4 hours), so they are counted, never carded.
+OPS_INCIDENT_STUCK_HOURS = 48
+
+# ── Invoices (Owed to you) — read-only from his sent mail + Wise pay links ────
+INVOICE_TERMS_DAYS = {}             # client_id -> days; ask him per client
+INVOICE_DEFAULT_TERMS_DAYS = 7      # Wise's own invoices: issue + 7 (e.g. #095 25 Nov -> 2 Dec)
+INVOICE_REQUESTER_NAMES = ("Etherwise",)
+INVOICE_FIRST_RUN_DAYS = 120
+INVOICE_SCAN_DAYS = 30
+INVOICE_LINK_DELAY_SECONDS = 4      # 2 s got throttled by Wise; 4 s does not
+INVOICE_LINK_TIMEOUT_SECONDS = 20
+INVOICE_MATCH_TOLERANCE_PCT = "1"
+INVOICE_PAID_NOT_IN_LEDGER_DAYS = 5
+INVOICE_OWN_DOMAINS = ("etherwise.io",)
 # THE KEY IS HIS SEAT IN GLOBALTIZE'S WORKSPACE AND CAN LIST THEIR WHOLE
 # COMPANY'S RECORDINGS — candidate interviews, their client calls, fifty in
 # three hours on 23 Nov. Only calls one of these addresses took part in are

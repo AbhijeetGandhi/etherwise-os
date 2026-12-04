@@ -40,30 +40,35 @@ const THEME_KEY = "ew_cockpit_theme";      // "light" | "dark" | absent = system
 const NAV_KEY = "ew_cockpit_nav";          // "expanded" | "collapsed"
 const LAST_SECTION_KEY = "ew_cockpit_section";
 
-/* ── the seven sections ───────────────────────────────────────────────────── */
+/* ── the sections, in two groups ─────────────────────────────────────────── */
 
 const SECTIONS = [
-  { id: "today", label: "Today", icon: "list-checks", load: () => import("./sections/today.js") },
+  // ── BUSINESS (the redesign he picked, Direction A, 2026-12-04) ────────────
+  // Home answers "are we winning?"; Work is the board that replaced the Today
+  // list. The old tabs did not go anywhere: the business ones keep their place
+  // here, and the machine ones moved one level down, under MACHINE ROOM.
+  { id: "home", group: "Business", label: "Home", icon: "house", load: () => import("./sections/home.js") },
+  { id: "work", group: "Business", label: "Work", icon: "kanban", load: () => import("./sections/work.js") },
+  { id: "clients", group: "Business", label: "Clients", icon: "users", load: () => import("./sections/clients.js") },
   // Pipeline is BACK as its own tab (2026-10-09, his answer: "New top-level
   // Pipeline tab"): Upwork as the sales engine, job to paying client and back.
-  // The Upwork tab's Funnel and Analysis views moved INTO it (Proposals and
-  // Scanner), so nothing is shown twice. Until 2026-10-09 #/pipeline was an
-  // alias of #/upwork (decision 10, 2026-08-25) — the alias goes with it.
-  { id: "pipeline", label: "Pipeline", icon: "filter", load: () => import("./sections/lifecycle.js") },
-  { id: "upwork", label: "Upwork", icon: "trending-up", load: () => import("./sections/upwork.js") },
+  // Named "Sales" in the redesign (2026-12-04); the id stays so links work.
+  { id: "pipeline", group: "Business", label: "Sales", icon: "filter", load: () => import("./sections/lifecycle.js") },
+  { id: "money", group: "Business", label: "Money", icon: "wallet", load: () => import("./sections/money.js") },
+  // ── MACHINE ROOM ──────────────────────────────────────────────────────────
+  { id: "upwork", group: "Machine room", label: "Upwork", icon: "trending-up", load: () => import("./sections/upwork.js") },
   // LinkedIn (2026-10-28, his "New LinkedIn tab + Today cards"): the second
-  // channel, read-only off the Airtable tracker. Next to Upwork because the
-  // two are the acquisition channels; spec etherwise-v3-linkedin-brief.md.
-  { id: "linkedin", label: "LinkedIn", icon: "message-square", load: () => import("./sections/linkedin.js") },
-  { id: "money", label: "Money", icon: "wallet", load: () => import("./sections/money.js") },
-  { id: "clients", label: "Clients", icon: "users", load: () => import("./sections/clients.js") },
+  // channel, read-only off the Airtable tracker; spec etherwise-v3-linkedin-brief.md.
+  { id: "linkedin", group: "Machine room", label: "LinkedIn", icon: "message-square", load: () => import("./sections/linkedin.js") },
   // Reports is its own tab (2026-10-19). Hours shipped inside Clients and the
   // weekly report sat three clicks deep behind a drill — "currently i only see
   // hours". A thing you have to hunt for is a thing that was not delivered.
-  { id: "reports", label: "Reports", icon: "file-text", load: () => import("./sections/reports.js") },
-  { id: "knowledge", label: "Knowledge", icon: "book-open", load: () => import("./sections/knowledge.js") },
-  { id: "activity", label: "Activity", icon: "activity", load: () => import("./sections/activity.js") },
-  { id: "review", label: "Review", icon: "inbox", load: () => import("./sections/review.js"), badge: true },
+  { id: "reports", group: "Machine room", label: "Client reports", icon: "file-text", load: () => import("./sections/reports.js") },
+  { id: "knowledge", group: "Machine room", label: "Knowledge", icon: "book-open", load: () => import("./sections/knowledge.js") },
+  { id: "activity", group: "Machine room", label: "Systems", icon: "cpu", load: () => import("./sections/activity.js") },
+  { id: "review", group: "Machine room", label: "Review", icon: "inbox", load: () => import("./sections/review.js"), badge: true },
+  // the old Today list stays reachable until he says remove it (redesign spec §6)
+  { id: "today", group: "Machine room", label: "Today (old)", icon: "list-checks", load: () => import("./sections/today.js") },
 ];
 
 // old deep links keep working (Nudges folded into Today, System into Activity,
@@ -221,7 +226,12 @@ function renderNav(active) {
   const list = document.getElementById("navlist");
   if (!list) return;
   clear(list);
+  let group = null;
   SECTIONS.forEach((s) => {
+    if (s.group && s.group !== group) {
+      group = s.group;
+      list.appendChild(el("div", { class: "navgroup", attrs: { "aria-hidden": "true" } }, group));
+    }
     const n = navBadges[s.id] || 0;
     const link = el("button", {
       class: "navlink", type: "button",
@@ -348,7 +358,7 @@ export function refreshView() {
 
 /* ── router ───────────────────────────────────────────────────────────────── */
 
-let currentSection = "today";
+let currentSection = "home";
 let currentParams = null;                  // so Refresh re-runs the SAME view
 let renderToken = 0;                       // guards against a slow render landing late
 let renderedAt = 0;                        // epoch ms of the last successful paint
@@ -473,7 +483,8 @@ function boot() {
   const { id, params } = parseHash();
   // a remembered section may be an old id (nudges -> today …): alias it too
   const remembered = localStorage.getItem(LAST_SECTION_KEY);
-  const start = id || (remembered && (ALIASES[remembered] || remembered)) || "today";
+  const rem = remembered && (ALIASES[remembered] || remembered);
+  const start = id || (rem && rem !== "today" ? rem : null) || "home";
   if (!location.hash) history.replaceState({}, "", "#/" + start);
   show(start, params);
 }

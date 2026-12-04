@@ -332,6 +332,13 @@ def _tags_json(tags) -> Optional[str]:
 
 def main() -> int:
     import sys
+    # RETIRED 2026-12-04 — "team is moving off clickup today fully ... hours and
+    # project are all gonna be through ops". Ops is the hours source
+    # (modules/ops/sync.py); this job would only re-surface the archived ClickUp
+    # rows that the Ops cutover marked gone. The launchd job can be unloaded.
+    if getattr(config, "HOURS_SOURCE", "clickup") == "ops":
+        print(json.dumps({"status": "retired", "why": "config.HOURS_SOURCE='ops' — Ops is the hours source"}))
+        return 0
     since = sys.argv[sys.argv.index("--since") + 1] if "--since" in sys.argv else None
     res = runner.run_task(TASK_NAME, lambda ctx: sync(ctx, since=since),
                           module="hours")

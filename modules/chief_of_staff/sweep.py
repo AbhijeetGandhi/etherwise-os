@@ -315,6 +315,16 @@ def run_sweep(ctx, _opus: Callable = opus_correlate,
             except Exception:
                 pass
 
+    # promises older than 14 days close unless they matter (his rule,
+    # 2026-12-04: "close anything older than 14 days if not something very
+    # important"). Reversible — modules/chief_of_staff/promise_lapse.py.
+    try:
+        from modules.chief_of_staff import promise_lapse
+        with db.connect(db_path) as conn:
+            promise_lapse.apply(conn, promise_lapse.plan(conn, now.date()))
+    except Exception:
+        pass
+
     # hot-lead interrupts fire independently of the empty-skip (a new hot lead
     # is interrupt-worthy even if the nudge picture is otherwise unchanged).
     # SHADOW-GATED inside check_hot_leads: records intent, does not email.

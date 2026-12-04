@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Read Ops (ops.etherwise.io) into the cockpit database: hours, tasks, sprints,
+Make fleet and incidents. Read-only on Ops — modules/ops/client.py refuses any
+method but GET before it touches the network.
+
+    PYTHONPATH=. python3 bin/ops-sync                     # the rolling window
+    PYTHONPATH=. python3 bin/ops-sync --days 45           # a wider window, once
+    PYTHONPATH=. python3 bin/ops-sync --full              # everything Ops holds
+    PYTHONPATH=. python3 bin/ops-sync --dry-run [--full]  # read + report only
+
+A real run writes a `runs` row (task ops_sync). --dry-run writes nothing at
+all: it opens the database read-only, copies the Ops rows it holds into a
+scratch database, runs the store there and prints what a real run would do.
+
+Exit 0 done, 1 the run did not complete, 2 a one-line reason (no key file, the
+key refused at GET /me, migration 050 not applied).
+
+Migration 050 is STAGED at core/migrations/staged/050_ops.sql. Release it in
+one step, on the Mac:  mv core/migrations/staged/050_ops.sql core/migrations/
+&& PYTHONPATH=. python3 -m core.db  — never the move alone: an unapplied .sql
+in core/migrations/ makes every scheduled task refuse to start. --dry-run works
+before the release (it builds its own scratch copy with 050).
+
+Run on the Mac. SQLite WAL does not work through the Cowork FUSE mount.
+Ops is the hours source from 2026-12-04; see modules/ops/__init__.py for why
+every reader must filter on source = 'ops'.
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from modules.ops import sync                                     # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(sync.main())

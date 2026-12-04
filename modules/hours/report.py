@@ -65,7 +65,7 @@ def _window_sum(conn, client_id: str, lo: str, hi: str, extra: str = "",
 
 def periods_for(conn, client_id: str) -> list:
     return [dict(r) for r in conn.execute(
-        "SELECT * FROM hours_periods WHERE client_id=? ORDER BY starts_on",
+        "SELECT * FROM hours_periods WHERE client_id=? AND gone_at IS NULL ORDER BY starts_on",
         (client_id,))]
 
 

@@ -84,6 +84,8 @@ RERUN_JOBS = {
     # Razorpay's merchant mails off contact@ (2026-12-02): a read-only Gmail
     # query, the gateway's own payment id on every row — safe to kick any time
     "finance_razorpay_mail": "io.etherwise.v3.finance-razorpay-mail",
+    "finance_invoices": "io.etherwise.v3.finance-invoices",
+    "ops_sync": "io.etherwise.v3.ops-sync",
     # the nightly database backup (2026-11-18): reads the database, writes one
     # file under var/backups/nightly — safe to take another before a risky import
     "backup_db": "io.etherwise.v3.backup-db",

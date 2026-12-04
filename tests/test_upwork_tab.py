@@ -792,8 +792,10 @@ class TestUpworkSection(unittest.TestCase):
         # the Upwork tab follows it; #/pipeline is no longer an alias of #/upwork
         app = (STATIC / "js" / "app.js").read_text()
         ids = re.findall(r'\{ id: "([a-z]+)"', app)
-        self.assertEqual(ids.index("pipeline"), 1)             # keyboard digit 2
-        self.assertEqual(ids.index("upwork"), 2)               # keyboard digit 3
+        # 2026-12-04 redesign (Direction A): Pipeline is "Sales" in the
+        # Business group and Upwork leads the Machine room right after Money
+        self.assertEqual(ids.index("pipeline"), 3)             # keyboard digit 4
+        self.assertEqual(ids.index("upwork"), ids.index("money") + 1)
         self.assertNotRegex(app, r'pipeline: "upwork"')
 
     def test_section_file_imports_house_primitives_only_and_never_sends(self):

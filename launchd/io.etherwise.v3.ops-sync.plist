@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.etherwise.v3.ops-sync</string>
+  <!-- OPS SYNC (2026-12-04) — PROPOSED, NOT LOADED. READ-ONLY on Ops:
+       modules/ops/client.py refuses any method but GET before it touches the
+       network, so this job cannot log, edit or delete a time entry, a task or
+       a sprint even by mistake — and the key it holds is an admin key that
+       could.
+
+       EVERY 30 MINUTES, 10:07 to 03:37 IST — Ops itself polls Make every 30
+       minutes, so reading it more often buys nothing. A window run re-reads the
+       last OPS_SYNC_WINDOW_DAYS of entries (they are edited and moved between
+       days after the fact); the first run after OPS_FULL_EVERY_HOURS reads
+       everything, which is what catches an edit to an old period. A window run
+       is ~100 GETs, paced under Ops' 120/min; a full read takes a few minutes.
+
+       BEFORE LOADING: the key in etherwise-os/.credentials/ops-api-key.txt,
+       migration 050 released (moved from core/migrations/staged/ AND applied
+       with python3 -m core.db in the same step), the readers filtering on
+       source='ops' (or every migrated hour counts twice), the SOURCES entry
+       added, and this file moved from launchd/proposed/ to launchd/
+       (tests/test_catch_up.py expects every SOURCES launchd_label there). Then:
+         cp launchd/io.etherwise.v3.ops-sync.plist ~/Library/LaunchAgents/
+         launchctl load -w ~/Library/LaunchAgents/io.etherwise.v3.ops-sync.plist -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python</string>
+    <string>/Users/abhijeet/Desktop/Etherwise/etherwise-v3/bin/ops-sync</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin</string>
+    <key>PYTHONPATH</key><string>/Users/abhijeet/Desktop/Etherwise/etherwise-v3</string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/abhijeet/Library/Logs/Etherwise-v3/ops-sync.log</string>
+  <key>StandardErrorPath</key><string>/Users/abhijeet/Library/Logs/Etherwise-v3/ops-sync.log</string>
+  <key>RunAtLoad</key><false/>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>23</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>23</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>37</integer></dict>
+    <dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>7</integer></dict>
+    <dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>37</integer></dict>
+  </array>
+</dict>
+</plist>

@@ -23,7 +23,7 @@ from typing import Callable, Optional
 from urllib.parse import parse_qs, urlparse
 
 from core import config
-from modules.cockpit import actions, data, leads, lifecycle, linkedin, proposal_funnel
+from modules.cockpit import actions, data, home, leads, lifecycle, linkedin, proposal_funnel
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _CT = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
@@ -76,6 +76,11 @@ GET_ROUTES: dict = {
     # Leads (2026-11-01): the Review queue's missing bucket — Pipeline › Leads
     # and Today's "New leads" line read this. No params.
     "/api/leads": leads.leads,
+    # Home + Work (2026-12-04, the redesign he picked — Direction A): "are we
+    # winning?" and the board. Built on the Money readers, the invoices table,
+    # Ops (hours, tasks, automation incidents) and his promises. No params.
+    "/api/home": home.home,
+    "/api/work": home.work,
     "/api/nudges": data.nudges,   # M4 Chief-of-Staff Nudge Queue
     # the capture box's poll target (?note_id=N): "is it a card yet, and if not
     # what did the classifier decide instead?" The classifying runs in a child
@@ -212,6 +217,9 @@ POST_ROUTES: dict = {
     # print the weekly client report to PDF (local file + returned for download).
     # POST because it writes a file; it sends nothing to anyone.
     "/api/hours/eow_pdf": actions.hours_eow_pdf,
+    # put a Work-board card in a lane (his decision; the system decides what a
+    # card IS). Done/Drop on a call card closes HIS promises from that call.
+    "/api/work/move": home.work_move,
 }
 # raw-body route (file bytes, not JSON): staged into finance-inbox, kind-allowlisted
 UPLOAD_ROUTE = "/api/finance/upload"

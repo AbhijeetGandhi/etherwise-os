@@ -523,7 +523,10 @@ class TestPipelineTab(unittest.TestCase):
     def test_pipeline_is_a_top_level_tab_again_after_today(self):
         app = (STATIC / "js" / "app.js").read_text()
         ids = re.findall(r'\{ id: "([a-z]+)"', app)
-        self.assertEqual(ids[:3], ["today", "pipeline", "upwork"])
+        # 2026-12-04 redesign (Direction A): Home and Work lead the Business
+        # group; Pipeline is "Sales" there, Upwork moved to the Machine room
+        self.assertEqual(ids[:4], ["home", "work", "clients", "pipeline"])
+        self.assertIn("today", ids)                 # the old list stays reachable
         self.assertIn('import("./sections/lifecycle.js")', app)
         self.assertNotRegex(app, r'pipeline: "upwork"')
 

@@ -1,0 +1,10 @@
+{"data": {"id": "29", "name": "Netfly", "color": null, "icon": null, "clients": [], "series": null, "currentSprint": null, "url": "https://ops.etherwise.io/work/29",
+ "sprints": [
+  {"id": "117", "number": 2, "name": "Netfly 2 (4/28 - 5/8)", "color": null, "icon": null, "startDay": "2026-04-28", "endDay": "2026-05-08", "phase": "ended", "tasks": 13, "url": "https://ops.etherwise.io/work/29/sprints/117"},
+  {"id": "116", "number": 1, "name": "Netfly 1 (4/25 - 4/27)", "color": null, "icon": null, "startDay": "2026-04-25", "endDay": "2026-04-27", "phase": "ended", "tasks": 5, "url": "https://ops.etherwise.io/work/29/sprints/116"}
+ ],
+ "projects": [
+  {"id": "105", "name": "Kixie Transcript Solution", "description": "Research and implement workaround for raw call transcripts.", "color": null, "icon": null, "done": false, "doneAt": null, "tasks": 0, "url": "https://ops.etherwise.io/work/29/projects/105"},
+  {"id": "104", "name": "Kixie-GHL Call Tracking System", "description": "Phase 1 project home.", "color": null, "icon": null, "done": false, "doneAt": null, "tasks": 0, "url": "https://ops.etherwise.io/work/29/projects/104"}
+ ],
+ "waitingForASprint": 0, "whoSees": {"staffIds": [], "clientVisible": false, "clientAccountIds": []}}}

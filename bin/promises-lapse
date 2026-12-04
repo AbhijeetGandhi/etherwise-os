@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Close promises older than 14 days unless they matter — and undo it.
+
+His rule (2026-12-04): "for now just do mine and yes close anything older than
+14 days if not something very important". The cos sweep applies the same rule
+on every run (modules/chief_of_staff/sweep.py); this is the hand tool.
+
+    PYTHONPATH=. python3 bin/promises-lapse              # report only
+    PYTHONPATH=. python3 bin/promises-lapse --apply      # close them
+    PYTHONPATH=. python3 bin/promises-lapse --kept       # list what stays open, and why
+    PYTHONPATH=. python3 bin/promises-lapse --undo [--since 'YYYY-MM-DD HH:MM:SS']
+
+Reversible: closed rows are state='dropped' + review_state='lapsed'; --undo
+reopens exactly those (never a promise a human dropped).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import db                                          # noqa: E402
+from modules.chief_of_staff import promise_lapse as pl        # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--kept", action="store_true")
+    ap.add_argument("--undo", action="store_true")
+    ap.add_argument("--since")
+    a = ap.parse_args()
+    with db.connect() as conn:
+        if a.undo:
+            n = pl.reopen(conn, since=a.since)
+            print(f"reopened {n} promise(s) this rule had closed")
+            return 0
+        the_plan = pl.plan(conn)
+        print(json.dumps(pl.summary(the_plan)))
+        if a.kept:
+            for r in the_plan["keep"]:
+                print(f"  keep #{r['id']} [{r['owner']}] {r['made']} — {r['why']}: {r['text'][:110]}")
+        if a.apply:
+            n = pl.apply(conn, the_plan)
+            print(f"closed {n} promise(s) older than {pl.LAPSE_DAYS} days")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

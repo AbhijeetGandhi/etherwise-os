@@ -1,0 +1,8 @@
+{"data": {"id": "27", "name": "Diskover Data", "color": null, "icon": null, "clients": [], "series": {"name": "Diskover {number}", "daysPerSprint": 7, "stopsAfterThisSprint": false}, "currentSprint": {"id": "114", "number": 4, "name": "Diskover 4 (11/30 - 12/6)", "color": null, "icon": null, "startDay": "2026-11-30", "endDay": "2026-12-06", "phase": "current", "url": "https://ops.etherwise.io/work/27/sprints/114"}, "url": "https://ops.etherwise.io/work/27",
+ "sprints": [
+  {"id": "114", "number": 4, "name": "Diskover 4 (11/30 - 12/6)", "color": null, "icon": null, "startDay": "2026-11-30", "endDay": "2026-12-06", "phase": "current", "tasks": 1, "url": "https://ops.etherwise.io/work/27/sprints/114"},
+  {"id": "108", "number": 3, "name": "Diskover 3 (11/23 - 11/29)", "color": null, "icon": null, "startDay": "2026-11-23", "endDay": "2026-11-29", "phase": "ended", "tasks": 5, "url": "https://ops.etherwise.io/work/27/sprints/108"},
+  {"id": "102", "number": 2, "name": "Diskover 2 (11/16 - 11/22)", "color": null, "icon": null, "startDay": "2026-11-16", "endDay": "2026-11-22", "phase": "ended", "tasks": 9, "url": "https://ops.etherwise.io/work/27/sprints/102"},
+  {"id": "96", "number": 1, "name": "Diskover 1 (11/9 - 11/15)", "color": null, "icon": null, "startDay": "2026-11-09", "endDay": "2026-11-15", "phase": "ended", "tasks": 15, "url": "https://ops.etherwise.io/work/27/sprints/96"}
+ ],
+ "projects": [], "waitingForASprint": 0, "whoSees": {"staffIds": [], "clientVisible": false, "clientAccountIds": []}}}
