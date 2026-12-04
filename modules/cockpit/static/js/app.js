@@ -447,7 +447,12 @@ async function show(id, params) {
   try {
     const mod = await sec.load();
     if (mine !== renderToken) return;                       // superseded
-    const root = el("div", "view fade-in");
+    // a section that is a board or a wide table can take the whole width
+    // (`export const meta = { …, wide: true }`); every other page keeps the
+    // reading width. Both the host and the root carry .view, so both switch.
+    const wide = !!(mod.meta && mod.meta.wide);
+    host.classList.toggle("view-wide", wide);
+    const root = el("div", "view fade-in" + (wide ? " view-wide" : ""));
     if (typeof mod.render !== "function") throw new Error(`${sec.id}.js does not export render()`);
     await mod.render(root, ctx);
     if (mine !== renderToken) return;

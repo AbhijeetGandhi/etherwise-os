@@ -16,7 +16,9 @@
 
 import { el, append, clear, icon, toast } from "../ui.js";
 
-export const meta = { title: "Work", hint: "what needs you, and what is moving" };
+// wide: the board takes the whole screen (his ask, 5 Dec: "can we not utilize
+// proper full screen here") — five columns read better wide than squeezed
+export const meta = { title: "Work", hint: "what needs you, and what is moving", wide: true };
 
 const COLS = [
   { id: "triage", label: "Triage", hint: "The system found these. Keep, park or drop." },
