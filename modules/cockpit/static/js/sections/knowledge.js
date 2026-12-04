@@ -36,6 +36,7 @@ import {
 } from "../ui.js";
 import { openDrill } from "../drill.js";
 import { subtabs } from "../subtabs.js";
+import { takeAskHandoff } from "../palette.js";
 
 export const meta = { title: "Knowledge", hint: "the cited client memory" };
 
@@ -325,6 +326,17 @@ function askCard(d, ctx) {
   }
 
   qi.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+  // ⌘K → "Ask the knowledge base…" (palette.js) leaves its question here. It
+  // is taken ONCE, from memory — never read from the URL — so a Refresh, Back
+  // or a bookmark can never ask (and bill) a second time. It goes through the
+  // very run() the Ask button uses: same lock, same timer, same cost line;
+  // the scope stays "All clients".
+  const handed = takeAskHandoff();
+  if (handed) {
+    qi.value = handed;
+    Promise.resolve().then(run);
+  }
 
   const c = el("div", "card");
   c.append(

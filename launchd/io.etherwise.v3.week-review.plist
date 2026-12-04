@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.etherwise.v3.week-review</string>
+  <!-- THE WEEK'S REVIEW (2026-12-05, cockpit redesign 5.8 "the week writes
+       itself" - the board memo, automated). Writes the Week page as markdown to
+       ~/Desktop/Etherwise/reports/week-reviews/<Monday>.md for the week that
+       ended the night before. Reads the cockpit's own database and
+       business/STRATEGY.md + the newest board memo; writes only that one file
+       (and its run in the run log). Nothing is sent.
+
+       Mondays 07:00 IST, not Sunday night: Sunday-night hours reach Ops late,
+       and the money mail rails run 06:00-06:35. A week already written is never
+       replaced (the write is a record); a Mac asleep at 07:00 runs it on wake.
+
+       Interpreter FIRST, script as an ARGUMENT: launchd cannot exec a file on
+       the Desktop directly (TCC). To load it, launchd/install.sh with its
+       "only" option and this label, or by hand:
+         cp launchd/io.etherwise.v3.week-review.plist ~/Library/LaunchAgents/
+         launchctl bootstrap gui/501 ~/Library/LaunchAgents/io.etherwise.v3.week-review.plist -->
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python</string>
+    <string>bin/week-review</string>
+    <string>--write</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/abhijeet/Desktop/Etherwise/etherwise-v3</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key><string>/Users/abhijeet/Desktop/Etherwise/etherwise-v3</string>
+    <key>PATH</key><string>/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/abhijeet/Library/Logs/Etherwise-v3/week-review.log</string>
+  <key>StandardErrorPath</key><string>/Users/abhijeet/Library/Logs/Etherwise-v3/week-review.log</string>
+  <key>RunAtLoad</key><false/>
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+</dict>
+</plist>

@@ -41,7 +41,10 @@ WEEK_WIP = 5
 
 
 # ── small helpers ─────────────────────────────────────────────────────────────
-def _today(today: Optional[str] = None) -> date:
+def _today(today=None) -> date:
+    """IST today, or the given day (a YYYY-MM-DD string or a date)."""
+    if isinstance(today, date):
+        return today
     if today:
         return date.fromisoformat(today[:10])
     return datetime.now(config.TZ).date()
@@ -91,9 +94,11 @@ def _registry():
 
 
 # ── money ─────────────────────────────────────────────────────────────────────
-def _money(db_path, today: date) -> dict:
+def _money(db_path, today: date, *, n_weeks: int = 13) -> dict:
     """Month, 13 months, pace, projection, owed, in transit, cash, concentration
-    and the rolling money row — all from the Money tab's readers."""
+    and the rolling money row — all from the Money tab's readers. `n_weeks` is
+    how many weeks the scorecard's money row covers (the Week page asks for the
+    chosen week + the 13 before it)."""
     from modules.cockpit import data
     m = data.money(db_path)
     if m.get("blocked"):
@@ -281,12 +286,18 @@ def _money(db_path, today: date) -> dict:
             c["client_id"] = None
 
     # the scorecard's money row: received over the 4 weeks ending each week
-    weeks = _weeks(today)
+    weeks = _weeks(today, n_weeks)
     goal_4w = round(target * 12 / 13, 2) if target else None
     cash_rows = [(r["dt"][:10], r["u"]) for r in rows if r["b"] in REVENUE and r.get("dt")]
+    # a week that ended before the ledger's first receipt is NOT MEASURED (the
+    # Week page can walk back that far; Home's 13 weeks never do)
+    first_cash = min((d_ for d_, _ in cash_rows), default=None)
     money_row = []
     for wk in weeks:
         end = min(wk + timedelta(days=6), today)
+        if first_cash is None or end.isoformat() < first_cash:
+            money_row.append({"v": None, "week_only": None})
+            continue
         start = end - timedelta(days=27)
         s4 = sum(u for d_, u in cash_rows if start.isoformat() <= d_ <= end.isoformat())
         s1 = sum(u for d_, u in cash_rows if wk.isoformat() <= d_ <= end.isoformat())
@@ -315,12 +326,12 @@ def _weeks(today: date, n: int = 13) -> List[date]:
 
 
 # ── delivery + automations (Ops) ──────────────────────────────────────────────
-def _ops(db_path, today: date) -> dict:
+def _ops(db_path, today: date, *, n_weeks: int = 13) -> dict:
     out = {"available": False, "hours_week": [], "tasks_week": [], "by_client_7d": [],
            "automations": {"available": False}}
     conn = _ro(db_path)
     try:
-        weeks = _weeks(today)
+        weeks = _weeks(today, n_weeks)
         if _has_table(conn, "hours_entries"):
             n_ops = conn.execute("SELECT COUNT(*) FROM hours_entries WHERE source='ops'").fetchone()[0]
             if n_ops:
@@ -333,7 +344,12 @@ def _ops(db_path, today: date) -> dict:
                     dd = _d(r["d"])
                     if dd:
                         hw[_monday(dd)] += (r["ms"] or 0) / 3.6e6
-                out["hours_week"] = [round(hw.get(w, 0.0), 1) for w in weeks]
+                # a week with no entry in Ops at all is NOT MEASURED (—), never
+                # 0: a team does not log nothing for a week — those hours sit in
+                # the archived ClickUp copy (Ops' migrated history is thin
+                # before Aug 2025), or the week has only just begun. Home's 13
+                # weeks all hold entries; the Week page can walk back further.
+                out["hours_week"] = [round(hw[w], 1) if w in hw else None for w in weeks]
                 td = defaultdict(int)
                 first_done = None
                 for r in conn.execute(
@@ -448,14 +464,15 @@ def _ops(db_path, today: date) -> dict:
 
 
 # ── sales ─────────────────────────────────────────────────────────────────────
-def _sales(db_path, today: date) -> dict:
-    weeks = _weeks(today)
+def _sales(db_path, today: date, *, n_weeks: int = 13) -> dict:
+    weeks = _weeks(today, n_weeks)
     out = {"proposals_week": [], "cold_week": [], "replies_week": [], "li_comments_week": [],
            "li_posts_week": [], "linkedin": None}
     try:
         from modules.cockpit import proposal_funnel
         facts = proposal_funnel.funnel(db_path).get("facts") or []
         sent, cold, rep = defaultdict(int), defaultdict(int), defaultdict(int)
+        first_sent = None
         for f in facts:
             if f.get("k") not in ("cold", "invite"):
                 continue
@@ -463,6 +480,7 @@ def _sales(db_path, today: date) -> dict:
                 st = datetime.fromisoformat((f.get("sent") or "").replace("Z", "+00:00")).astimezone(config.TZ)
             except ValueError:
                 continue
+            first_sent = st.date() if first_sent is None or st.date() < first_sent else first_sent
             if st.date() >= weeks[0]:
                 sent[_monday(st.date())] += 1
                 if f.get("k") == "cold":
@@ -471,9 +489,12 @@ def _sales(db_path, today: date) -> dict:
                 rd = (st + timedelta(hours=float(f["rl"]))).date()
                 if rd >= weeks[0]:
                     rep[_monday(rd)] += 1
-        out["proposals_week"] = [sent.get(w, 0) for w in weeks]
-        out["cold_week"] = [cold.get(w, 0) for w in weeks]
-        out["replies_week"] = [rep.get(w, 0) for w in weeks]
+        # a week that ended before the first proposal on record is NOT MEASURED
+        # (—): the Week page can walk back that far; Home's 13 weeks never do
+        known = [first_sent is not None and w + timedelta(days=6) >= first_sent for w in weeks]
+        out["proposals_week"] = [sent.get(w, 0) if k else None for w, k in zip(weeks, known)]
+        out["cold_week"] = [cold.get(w, 0) if k else None for w, k in zip(weeks, known)]
+        out["replies_week"] = [rep.get(w, 0) if k else None for w, k in zip(weeks, known)]
     except Exception:
         out["proposals_week"] = out["replies_week"] = out["cold_week"] = [None] * len(weeks)
     try:
@@ -505,6 +526,58 @@ def _sales(db_path, today: date) -> dict:
     return out
 
 
+# ── THE WEEKLY SCORECARD ──────────────────────────────────────────────────────
+def scorecard(db_path: Optional[Path] = None, today=None, weeks: int = 13, *,
+              parts: Optional[dict] = None) -> dict:
+    """The weekly scorecard: the same eight rows, Mon–Sun IST, for the `weeks`
+    weeks ending with the one that holds `today` (that last week is the one in
+    progress when `today` is a weekday before Sunday). ONE builder for Home and
+    the Week page, so the two can never drift — Home passes the parts it has
+    already read (`parts`: money/ops/sales from _money/_ops/_sales over the same
+    day and week count) instead of reading them twice; `parts` is never changed.
+
+    A value of None is NOT MEASURED for that week (rendered "—"), never 0."""
+    t = _today(today)
+    n = max(1, int(weeks))
+    if parts is None:
+        parts = {"money": _money(db_path, t, n_weeks=n), "ops": _ops(db_path, t, n_weeks=n),
+                 "sales": _sales(db_path, t, n_weeks=n)}
+    money, ops, sales = parts["money"], parts["ops"], parts["sales"]
+    wk = _weeks(t, n)
+    none = [None] * n
+
+    def row(key, label, goal, values, *, unit="n", higher=True, note=None, detail=None):
+        return {"key": key, "label": label, "goal": goal, "values": values, "unit": unit,
+                "higher_is_better": higher, "note": note, "detail": detail}
+
+    blocked = bool(money.get("blocked"))
+    money_row = [] if blocked else (money.get("_money_row") or [])
+    autos = ops.get("automations") or {}
+    return {
+        "weeks": [w.isoformat() for w in wk],
+        "rows": [
+            row("money_4w", "Money in, last 4 weeks", money.get("_goal_4w"),
+                [w["v"] for w in money_row] if money_row else none, unit="usd",
+                note="rolling: the 28 days ending that week, so a fortnightly payer never turns one week red",
+                detail=[w["week_only"] for w in money_row] or None),
+            row("proposals", "Upwork proposals sent", 10, sales["proposals_week"],
+                detail=sales["cold_week"], note="cold + invitations; detail = cold only"),
+            row("replies", "Upwork clients who wrote back", 2, sales["replies_week"]),
+            row("li_comments", "LinkedIn comments", 70, sales["li_comments_week"],
+                note="from the LinkedIn tracker (sync paused by you on 9 Nov)"),
+            row("li_posts", "LinkedIn posts", 3, sales["li_posts_week"]),
+            row("hours", "Team hours logged (Ops)", None,
+                ops["hours_week"] if ops.get("available") else none),
+            row("tasks", "Tasks finished (Ops)", None,
+                ops["tasks_week"] if ops.get("available") else none,
+                note="tasks migrated from ClickUp carry no finish date and are not counted"),
+            row("automations_stuck", "Client automations stuck > 2 days", 0,
+                (autos.get("stuck_week") if autos.get("available") else none),
+                higher=False, note="incidents still open 48 hours after they started (Ops)"),
+        ],
+    }
+
+
 # ── HOME ──────────────────────────────────────────────────────────────────────
 def home(db_path: Optional[Path] = None, today: Optional[str] = None) -> dict:
     """GET /api/home — Direction A: are we winning, what needs me, the week's
@@ -514,39 +587,11 @@ def home(db_path: Optional[Path] = None, today: Optional[str] = None) -> dict:
     ops = _ops(db_path, t)
     sales = _sales(db_path, t)
     board = work(db_path, today=t.isoformat())
-    weeks = _weeks(t)
-
-    def row(key, label, goal, values, *, unit="n", higher=True, note=None, detail=None):
-        return {"key": key, "label": label, "goal": goal, "values": values, "unit": unit,
-                "higher_is_better": higher, "note": note, "detail": detail}
-
-    money_vals = [w["v"] for w in money.get("_money_row", [])] if not money.get("blocked") else [None] * 13
-    scorecard = {
-        "weeks": [w.isoformat() for w in weeks],
-        "rows": [
-            row("money_4w", "Money in, last 4 weeks", money.get("_goal_4w"), money_vals, unit="usd",
-                note="rolling: the 28 days ending that week, so a fortnightly payer never turns one week red",
-                detail=[w["week_only"] for w in money.get("_money_row", [])] or None),
-            row("proposals", "Upwork proposals sent", 10, sales["proposals_week"],
-                detail=sales["cold_week"], note="cold + invitations; detail = cold only"),
-            row("replies", "Upwork clients who wrote back", 2, sales["replies_week"]),
-            row("li_comments", "LinkedIn comments", 70, sales["li_comments_week"],
-                note="from the LinkedIn tracker (sync paused by you on 9 Nov)"),
-            row("li_posts", "LinkedIn posts", 3, sales["li_posts_week"]),
-            row("hours", "Team hours logged (Ops)", None,
-                ops["hours_week"] if ops["available"] else [None] * 13),
-            row("tasks", "Tasks finished (Ops)", None,
-                ops["tasks_week"] if ops["available"] else [None] * 13,
-                note="tasks migrated from ClickUp carry no finish date and are not counted"),
-            row("automations_stuck", "Client automations stuck > 2 days", 0,
-                (ops["automations"].get("stuck_week") if ops["automations"].get("available") else [None] * 13),
-                higher=False, note="incidents still open 48 hours after they started (Ops)"),
-        ],
-    }
+    sc = scorecard(db_path, t, 13, parts={"money": money, "ops": ops, "sales": sales})
     for k in ("_money_row", "_goal_4w"):
         money.pop(k, None)
     return {
-        "as_of": t.isoformat(), "money": money, "scorecard": scorecard,
+        "as_of": t.isoformat(), "money": money, "scorecard": sc,
         "delivery": {k: ops[k] for k in ("available", "hours_week", "tasks_week", "by_client_7d")},
         "automations": ops["automations"], "sales": {"linkedin": sales["linkedin"]},
         "needs_you": board["needs_you"], "done_this_week": board["done_this_week"],

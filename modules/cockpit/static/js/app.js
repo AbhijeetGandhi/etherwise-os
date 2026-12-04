@@ -34,6 +34,10 @@ import { destroyAll as destroyCharts, THEME_EVENT } from "./charts.js";
 // The shell imported it rather than re-deriving `queued + held` inline: two
 // copies of "what is waiting on Abhijeet" is exactly how a badge starts lying.
 import { badgeCount as reviewBadgeCount } from "./sections/review.js";
+// ⌘K (2026-12-05, the redesign §2): jump to any page, client, invoice,
+// transaction or person, and ask the knowledge base. The overlay is palette.js;
+// the shell owns the key that opens it, the pill that says so, and the jump.
+import { initPalette, openPalette, closePalette, isPaletteOpen, isCmdK, isMac } from "./palette.js";
 
 const TOKEN_KEY = "ew_cockpit_token";
 const THEME_KEY = "ew_cockpit_theme";      // "light" | "dark" | absent = system
@@ -55,6 +59,11 @@ const SECTIONS = [
   // Named "Sales" in the redesign (2026-12-04); the id stays so links work.
   { id: "pipeline", group: "Business", label: "Sales", icon: "filter", load: () => import("./sections/lifecycle.js") },
   { id: "money", group: "Business", label: "Money", icon: "wallet", load: () => import("./sections/money.js") },
+  // Team + Week (2026-12-05, phase 3 — his "build everything else"): "who's
+  // doing what?" (joining now, open job posts, hours per person, payroll as
+  // monthly totals only) and "how did the week go?" (written from the numbers).
+  { id: "team", group: "Business", label: "Team", icon: "user", load: () => import("./sections/team.js") },
+  { id: "week", group: "Business", label: "Week", icon: "calendar", load: () => import("./sections/week.js") },
   // ── MACHINE ROOM ──────────────────────────────────────────────────────────
   { id: "upwork", group: "Machine room", label: "Upwork", icon: "trending-up", load: () => import("./sections/upwork.js") },
   // LinkedIn (2026-10-28, his "New LinkedIn tab + Today cards"): the second
@@ -375,6 +384,38 @@ export function navigate(id, query) {
   location.hash = "#/" + id + q;
 }
 
+/**
+ * Go to a "#/section?query" link — the palette's way in. Setting the hash the
+ * page is already on fires no hashchange, so the jump would do nothing at all
+ * (the Money explorer keeps its filters in the hash; a palette link to the row
+ * already on screen is a real case): then the view is re-read instead.
+ */
+function jump(href) {
+  const h = "#/" + String(href || "").replace(/^#?\/?/, "");
+  let same = false;
+  try { same = new URL(h, location.href).hash === location.hash; } catch (e) { same = false; }
+  if (!same) { location.hash = h; return; }
+  const { id, params } = parseHash();
+  show(id || currentSection, params);
+}
+
+/** the "Search or jump ⌘K" pill, in the top bar beside the sidebar toggle */
+function mountPalettePill() {
+  const bar = document.querySelector(".topbar");
+  if (!bar || document.getElementById("palettePill")) return;
+  const mac = isMac();
+  const pill = el("button", {
+    id: "palettePill", class: "pal-pill", type: "button",
+    attrs: {
+      "aria-label": `Search or jump (${mac ? "⌘K" : "Ctrl+K"})`, "aria-haspopup": "dialog",
+      "aria-keyshortcuts": mac ? "Meta+K" : "Control+K",
+      title: "Search or jump — any page, client, invoice, transaction, person or fact",
+    },
+    on: { click: () => openPalette() },
+  }, [icon("search", { size: 14 }), el("span", "pal-pill-l", "Search or jump"), el("kbd", null, mac ? "⌘K" : "Ctrl K")]);
+  bar.insertBefore(pill, bar.querySelector(".spacer"));
+}
+
 async function show(id, params) {
   const sec = byId(id) || SECTIONS[0];
   currentSection = sec.id;
@@ -452,6 +493,7 @@ function boot() {
   });
 
   window.addEventListener("hashchange", () => {
+    closePalette({ restoreFocus: false });   // Back/Forward while it is open: the page moves, so does he
     const { id, params } = parseHash();
     show(id || currentSection, params);
   });
@@ -459,8 +501,22 @@ function boot() {
   const reload = document.getElementById("reloadBtn");
   reload.addEventListener("click", () => { refreshHealth(); refreshBadges(); refreshView(); });
 
+  // ⌘K (Ctrl+K off a Mac) opens the palette from anywhere — inputs included,
+  // because no box in the cockpit binds ⌘K itself (checked 2026-12-05). One
+  // that ever does keeps it: it calls preventDefault() and this listener, on
+  // the bubble phase AFTER it, stands down; or it marks itself data-keeps-cmdk.
+  initPalette({ sections: SECTIONS, api, jump });
+  mountPalettePill();
+  document.addEventListener("keydown", (e) => {
+    if (!isCmdK(e, isMac()) || e.defaultPrevented || isPaletteOpen()) return;
+    if (e.target && e.target.closest && e.target.closest("[data-keeps-cmdk]")) return;
+    e.preventDefault();
+    openPalette();
+  });
+
   // keyboard: 1–7 jump to a section, r re-reads it — when nothing is focused
   document.addEventListener("keydown", (e) => {
+    if (isPaletteOpen()) return;              // its keys are its own while it is open
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = (e.target && e.target.tagName) || "";
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || e.target.isContentEditable) return;

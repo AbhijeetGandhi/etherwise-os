@@ -14,7 +14,12 @@ the automations goal became "0 stuck more than 2 days" read from Ops incidents; 
 the data comes from (a catalogue a test keeps complete), Clients portfolio + a page per client — BUILD_BRIEF.md,
 "COCKPIT REDESIGN, PHASE 2". Changes against this spec: a 4th client word "Quiet"; a Systems state
 "Needs a look" beside silent / to teach; "silent" judged on the newest data, not the last run.
-Left: Team, Week, one Sales page, ⌘K, Etherwise Slack.
+**PHASE 3 BUILT 5 Dec:** one Sales page (Overview · Upwork · LinkedIn · Leads & deals · Win-back + Lab),
+Team, Week (+ `bin/week-review`, Mondays 07:00 IST — not Sunday night, Ops hours land late) and ⌘K —
+BUILD_BRIEF.md, "COCKPIT REDESIGN, PHASE 3". Etherwise Slack skipped on his word ("for now skip").
+Changes against this spec: "Lab" lives inside Sales for now (no separate Machine-room page); the
+week's lines are templates over the readers (no model); Ask in ⌘K hands off to Knowledge's existing ask.
+Left: Etherwise Slack (when he says what to read), removing the old tabs (when he says).
 
 **The clickable prototype (his real numbers, all three directions):**
 `~/Desktop/Etherwise/reports/cockpit-redesign-2026-12/cockpit-redesign.html` — one self-contained file, no

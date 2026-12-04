@@ -1,0 +1,98 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   week.css — Week, "how did the week go?" (the cockpit redesign, phase 3,
+   2026-12-05). Tokens only (tokens.css rule 1: no colour literal outside that
+   file), so light and dark are peers. Every selector is prefixed wk- so
+   nothing leaks; the cards reuse home.css (hm-card / hm-ch / hm-chip /
+   hm-ico / the .sc scorecard grid / the vz- chart classes) — the house look.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── head + the week picker ────────────────────────────────────────────────── */
+.wk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.wk-head h1 { font-size: var(--text-xl); font-weight: 700; letter-spacing: -.01em; margin: 0; }
+.wk-head p { margin: 4px 0 0; color: var(--muted-foreground); font-size: var(--text-sm); max-width: 720px; line-height: 1.5; }
+.wk-pick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wk-pick select { height: 32px; padding: 0 10px; font-size: var(--text-sm); max-width: 260px; }
+.wk-pick .btn-icon:disabled { opacity: .4; cursor: default; }
+
+.wk-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); align-items: start; }
+.wk-main { display: grid; gap: 16px; min-width: 0; }
+@media (max-width: 1100px) { .wk-grid { grid-template-columns: 1fr; } }
+
+/* ── the week in five lines ───────────────────────────────────────────────── */
+.wk-line { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 13px 0;
+  border-top: 1px solid var(--border); }
+.wk-line:first-child { border-top: 0; padding-top: 2px; }
+.wk-text { font-size: var(--text-base); line-height: 1.65; }
+.wk-h { font-weight: 700; margin-right: 2px; }
+.wk-h::after { content: " ·"; color: var(--muted-foreground); font-weight: 400; }
+.wk-line.none .wk-text { color: var(--muted-foreground); }
+.wk-line.none .wk-h { color: var(--foreground); }
+/* a figure: it opens the page and the filter that list its rows */
+.wk-fig { all: unset; cursor: pointer; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--foreground);
+  border-bottom: 1px dashed var(--border-strong); line-height: 1.2; }
+.wk-fig:hover { border-bottom-style: solid; border-bottom-color: var(--foreground); }
+.wk-fig:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+.wk-dash { color: var(--muted-foreground); font-weight: 650; }
+
+/* the saved review (bin/week-review) */
+.wk-snap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.wk-snap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: var(--text-xs);
+  color: var(--muted-foreground); line-height: 1.5; }
+.wk-snap-row code { font-family: var(--font-mono); font-size: 11.5px; color: var(--foreground); background: var(--muted);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1px 6px; }
+.wk-snap-row .grow { flex: 1; }
+.wk-snap-row .wk-snap-words { flex: 1 1 260px; min-width: 0; }
+.wk-snap-row > .ico { flex: none; }
+.wk-md { margin: 10px 0 0; max-height: 460px; overflow: auto; background: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 14px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+  white-space: pre-wrap; color: var(--foreground); }
+
+/* ── decisions waiting on you ─────────────────────────────────────────────── */
+.wk-dec { padding: 12px 0; border-top: 1px solid var(--border); }
+.wk-dec:first-child { border-top: 0; padding-top: 2px; }
+.wk-dec-top { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.wk-dec .tt { font-size: var(--text-sm); font-weight: 550; line-height: 1.45; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-dec .ctx { font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 3px; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-dec-src { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; align-items: baseline; }
+.wk-src { all: unset; cursor: pointer; font-family: var(--font-mono); font-size: 11px; color: var(--info); }
+.wk-src:hover { text-decoration: underline; text-underline-offset: 2px; }
+.wk-src:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+.wk-also { font-family: var(--font-mono); font-size: 11px; color: var(--muted-foreground); }
+.wk-rule { display: flex; gap: 6px; align-items: flex-start; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
+  font-size: 11.5px; line-height: 1.5; color: var(--muted-foreground); }
+.wk-rule .ico { flex: none; margin-top: 2px; }
+
+/* ── the scorecard (home.css .sc grid) — the week on this page, marked ───── */
+.wk-sc .wk-colhead { background: none; border: 0; padding: 3px 2px; margin: 0; font: inherit; font-size: 11px; cursor: pointer;
+  color: var(--muted-foreground); text-align: center; white-space: nowrap; border-radius: 6px; }
+.wk-sc .wk-colhead:hover { background: var(--accent); color: var(--foreground); }
+.wk-sc .wk-colhead.sel { cursor: default; background: var(--foreground); color: var(--background); font-weight: 700; }
+.wk-sc .wk-colhead:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.wk-sc .sc-cell.wk-selcell { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--foreground) 55%, transparent) inset; }
+.wk-sc .sc-cell.wk-selcell.now { box-shadow: 0 0 0 2px var(--ring) inset; }
+
+/* ── four small charts ────────────────────────────────────────────────────── */
+.wk-charts { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+@media (max-width: 640px) { .wk-charts { grid-template-columns: 1fr; } }
+.wk-chart { padding: 16px 16px 14px; }
+.wk-chart .hm-ch { margin-bottom: 8px; }
+.wk-chart .hm-ch h3 { font-size: var(--text-sm); }
+.wk-chart .hm-legend { margin-top: 2px; }
+.wk-nochart { min-height: 120px; display: flex; align-items: center; gap: 6px; font-size: var(--text-xs);
+  color: var(--muted-foreground); border: 1px dashed var(--border); border-radius: var(--radius); padding: 0 14px; }
+.wk-svg .wk-bar { opacity: .5; }
+.wk-svg .wk-bar.sel { opacity: 1; }
+.wk-svg .wk-bar.good { fill: var(--chart-3); }
+.wk-svg .wk-bar.bad { fill: var(--chart-5); }
+.wk-svg .wk-zero { stroke: var(--chart-2); stroke-width: 1.5; }
+.wk-svg .wk-zero.good { stroke: var(--chart-3); } .wk-svg .wk-zero.bad { stroke: var(--chart-5); }
+.wk-svg .wk-hatch { stroke: var(--chart-2); stroke-width: 2.2; }
+.wk-svg .wk-hatch.good { stroke: var(--chart-3); } .wk-svg .wk-hatch.bad { stroke: var(--chart-5); }
+.wk-svg .wk-hatch-bg { fill: var(--chart-2-soft); }
+.wk-svg .wk-hatch-bg.good { fill: var(--chart-3-soft); } .wk-svg .wk-hatch-bg.bad { fill: var(--chart-5-soft); }
+.wk-svg .wk-nodata { fill: var(--muted-foreground); font-size: 12px; font-weight: 600; font-family: var(--font-sans); }
+.wk-svg .wk-axis-sel { fill: var(--foreground); font-weight: 700; }
+.wk-svg .wk-hit { fill: transparent; cursor: pointer; }
+.wk-svg .wk-hit:hover { fill: var(--chart-grid); }

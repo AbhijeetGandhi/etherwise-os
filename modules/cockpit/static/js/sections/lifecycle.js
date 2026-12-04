@@ -1,4 +1,23 @@
 // ════════════════════════════════════════════════════════════════════════════
+// sections/lifecycle.js — SALES (the sidebar's "Sales"; the section id stays
+// `pipeline` so every old link lands). 2026-12-05, the cockpit redesign he
+// picked, phase 3: "Where's the next client?" — one Sales page.
+//
+//   BUSINESS VIEWS (sections/sales_views.js, reader /api/sales + the two below)
+//     overview   the constraint in his numbers, every channel side by side,
+//                one deals board that moves on evidence (the default view)
+//     upwork     proposals per week vs 10, the 2026 cold funnel, best drafts
+//     linkedin   the 90-day check + the ladder (the LinkedIn tab's reader)
+//     deals      Leads & deals: the old leads by company, every deal and why
+//     winback    the ranked past clients, Copy draft — he sends, never this page
+//   LAB (everything the Pipeline tab was, untouched, one level down; the ids
+//   are unchanged so #/pipeline?view=flow|scanner|… still lands):
+//     flow · scanner · proposals · talks · after · leads · tests
+//   Without ?view= the page opens on Overview, or the business view he last
+//   used; a Lab view is never the default (it opens by link or by click).
+//
+// The history of the Pipeline tab follows.
+//
 // sections/lifecycle.js — the Pipeline tab: Upwork as the sales engine, end to
 // end (2026-10-09). Abhijeet, before bed: "now Upwork is our sales engine ...
 // the scanner ... the people we apply to ... opened ... replied ... hired ...
@@ -44,10 +63,24 @@ import { subtabs } from "../subtabs.js";
 import { funnel, bands } from "../shapes.js";
 import { renderFunnel, drillRows as proposalDrill } from "./upwork_funnel.js";
 import { renderAnalysis } from "./pipeline.js";
+import { overviewView, upworkView, linkedinView, dealsView, winbackView } from "./sales_views.js";
 
-export const meta = { title: "Pipeline", hint: "Upwork as the sales engine, end to end" };
+export const meta = { title: "Sales", hint: "where's the next client?" };
 
 const STATE_KEY = "ew_cockpit_lifecycle_state";
+// the business views (2026-12-05). Their ids are FIXED: the ⌘K palette links
+// to #/pipeline?view=<id>. The Lab ids below are the Pipeline tab's, unchanged.
+const BIZ = [
+  { id: "overview", label: "Overview" },
+  { id: "upwork", label: "Upwork" },
+  { id: "linkedin", label: "LinkedIn" },
+  { id: "deals", label: "Leads & deals" },
+  { id: "winback", label: "Win-back" },
+];
+const VIEW_KEY = "ew_cockpit_sales_view";
+const BIZ_KEY = "ew_cockpit_sales_biz_view";
+// an old bookmark whose view folded into another one
+const OLD_VIEWS = { agents: "flow" };
 const F = () => window.EW_PROPFUNNEL;
 const PROPOSAL_URL = "https://www.upwork.com/nx/proposals/";
 // /ab/, not /nx/: the /nx/ spelling is a 404 on Upwork (2026-11-02, "open room
@@ -62,8 +95,10 @@ const TABS = [
   { id: "talks", label: "Conversations" },
   { id: "after", label: "After the hire" },
   // Leads (2026-11-01): the prospects who wrote in — website form, cold
-  // inbound, anyone the Review queue could never map to a client
-  { id: "leads", label: "Leads" },
+  // inbound, anyone the Review queue could never map to a client. Since
+  // 2026-12-05 "Lead list" (the row-by-row list with its status picker);
+  // Leads & deals is the grouped, evidence-read view of the same rows.
+  { id: "leads", label: "Lead list" },
   { id: "tests", label: "Tests" },
   // Agents folded into Flow (2026-11-01, his call): the chips already sat at
   // the bottom of Flow; the descriptions and the knowledge-base table live
@@ -850,43 +885,94 @@ function agentsDetail(D, L, ctx) {
 export async function render(root, ctx) {
   const cache = {};
   const mctx = memoCtx(ctx, cache);
-  const [L, D] = await Promise.all([mctx.api("/api/lifecycle"), mctx.api("/api/upwork/funnel")]);
-  if (!F()) {
-    root.appendChild(notice("bad", "The funnel arithmetic did not load (/static/js/propfunnel.js)."));
-    return;
-  }
-  root.append(el("div", "up-head", [
-    el("div", "hstack", [el("h2", "up-title", "Pipeline"),
-      el("span", "muted small", `as of ${fmt.dateShort(L.as_of || D.as_of)}`)]),
-    el("p", "up-lede", "Upwork as the sales engine: from the job the scanner finds to the client who pays, and back again."),
+  // three reads side by side; one failing costs its own views, never the page
+  // (a 401 still goes to the unlock screen)
+  const soft = (p) => p.catch((e) => {
+    if (e && e.unauthorized) throw e;
+    return { error: String((e && e.message) || e) };
+  });
+  const [S, L, D] = await Promise.all([soft(mctx.api("/api/sales")), soft(mctx.api("/api/lifecycle")),
+    soft(mctx.api("/api/upwork/funnel"))]);
+  const asOf = (S && S.as_of) || (L && L.as_of) || (D && D.as_of);
+  root.append(el("div", "sl-head", [
+    el("div", null, [
+      el("h1", null, "Sales"),
+      el("p", null, "Where's the next client? Every channel side by side, the one thing holding it back, and one"
+        + " board of deals that move on evidence."),
+    ]),
+    asOf ? el("span", "sl-asof", `read ${fmt.dateShort(asOf)}`) : null,
   ]));
-  if (!L || !L.built || !D || !D.built) {
-    root.appendChild(emptyState((L && L.reason) || (D && D.reason) || "Nothing to show yet.",
-      { icon: "info", title: "The pipeline has no data yet" }));
-    return;
-  }
+  if (!F()) root.appendChild(notice("bad", "The funnel arithmetic did not load (/static/js/propfunnel.js)."));
+  const labReady = L && L.built && D && D.built && F();
+  const labNote = () => {
+    const box = el("div", "stack lc-page");
+    box.appendChild(L && L.error ? notice("bad", `The lifecycle reader could not be read: ${L.error}.`)
+      : D && D.error ? notice("bad", `The proposal funnel could not be read: ${D.error}.`)
+        : emptyState((L && L.reason) || (D && D.reason) || "Nothing to show yet.",
+          { icon: "info", title: "The pipeline has no data yet" }));
+    return box;
+  };
+  const lab = (fn) => () => (labReady ? fn() : labNote());
   const state = loadState();
-  const nBlock = ((L.agents || {}).blockers || []).length;
-  await subtabs(root, {
-    section: "pipeline", tabs: TABS, ctx, storageKey: "ew_cockpit_pipeline_view",
+  const nBlock = (((L || {}).agents || {}).blockers || []).length;
+  // no ?view= : the business view he last used, else Overview — never a Lab
+  // view by default; an old id that folded into another one lands there
+  const asked = ctx.params.get("view");
+  const params = new URLSearchParams(ctx.params.toString());
+  if (OLD_VIEWS[asked]) params.set("view", OLD_VIEWS[asked]);
+  else if (!asked || ![...BIZ, ...TABS].some((t) => t.id === asked)) {
+    let last = null;
+    try { last = localStorage.getItem(BIZ_KEY); } catch (e) { last = null; }
+    params.set("view", BIZ.some((t) => t.id === last) ? last : "overview");
+  }
+  // a business view says it was the last one opened (subtabs remembers every
+  // view, Lab included, under VIEW_KEY — this key is only ever a business one)
+  const biz = (id, fn) => () => {
+    try { localStorage.setItem(BIZ_KEY, id); } catch (e) { /* private mode */ }
+    return fn();
+  };
+  let bar = null;
+  const go = (id) => (bar ? bar.switchTo(id) : ctx.navigate("pipeline", { view: id }));
+  const lc = (S && S.leads && S.leads.new_by_verdict) || {};
+  bar = await subtabs(root, {
+    section: "pipeline", tabs: [...BIZ, ...TABS], ctx: Object.assign({}, ctx, { params }), storageKey: VIEW_KEY,
     badge: (id) => {
+      // (Win-back carries no badge: its drafts wait for him by design, and
+      // the Overview's Referrals & inbound card already counts them)
+      if (id === "deals") return lc.open ? el("span", { class: "n warn", attrs: { title: "open leads" } }, String(lc.open)) : null;
       if (id === "flow") return nBlock ? el("span", "n warn", String(nBlock)) : null;
       if (id === "tests") {
-        const n = (L.tests || []).filter((t) => t.status === "running").length;
+        const n = ((L || {}).tests || []).filter((t) => t.status === "running").length;
         return n ? el("span", "n", `${n} running`) : null;
       }
       return null;
     },
     views: {
-      flow: () => flowView(D, L, ctx, state),
+      overview: biz("overview", () => overviewView(S, L, D, ctx, go)),
+      upwork: biz("upwork", () => upworkView(S, D, ctx, go)),
+      linkedin: biz("linkedin", () => linkedinView(S, ctx)),
+      deals: biz("deals", () => dealsView(S, ctx, go)),
+      winback: biz("winback", () => winbackView(L, ctx, go)),
+      flow: lab(() => flowView(D, L, ctx, state)),
       scanner: async () => { const box = el("div"); await renderAnalysis(box, mctx); return box; },
       proposals: async () => { const box = el("div"); await renderFunnel(box, mctx); return box; },
-      talks: () => talksView(D, L, ctx, state),
-      after: () => afterView(D, L, ctx, state),
+      talks: lab(() => talksView(D, L, ctx, state)),
+      after: lab(() => afterView(D, L, ctx, state)),
       leads: () => leadsView(ctx),
-      tests: () => testsView(D, L),
+      tests: lab(() => testsView(D, L)),
     },
   });
+  // the Pipeline tab's views sit one level down, behind a "Lab" label
+  const tabBar = root.querySelector(".subtabs");
+  if (tabBar) tabBar.classList.add("sl-tabs");
+  const first = root.querySelector(`.subtabs [data-tab="${TABS[0].id}"]`);
+  if (first) {
+    first.parentNode.insertBefore(el("span", { class: "sl-tabsep", attrs: { "aria-hidden": "true" } }, "Lab"), first);
+    TABS.forEach((t) => {
+      const b = root.querySelector(`.subtabs [data-tab="${t.id}"]`);
+      if (b) b.classList.add("sl-labtab");
+    });
+  }
 }
 
 /* ══ Leads (2026-11-01) ═══════════════════════════════════════════════════ */

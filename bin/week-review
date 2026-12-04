@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Write the week's review — the Sunday snapshot (cockpit redesign §5.8, 2026-12-05).
+
+    PYTHONPATH=. python3 bin/week-review                      # print last week's review (dry run)
+    PYTHONPATH=. python3 bin/week-review --week 2026-11-23    # print that week's review
+    PYTHONPATH=. python3 bin/week-review --write              # write ../reports/week-reviews/<Monday>.md
+    PYTHONPATH=. python3 bin/week-review --write --db COPY    # read (and record the run in) a copy
+
+"The week writes itself": the board memo, automated — the last hand-written one
+was 27 Aug. The review is the Week page (GET /api/week) as markdown, built from
+the same reader, so the file and the page cannot disagree: five lines written
+from the numbers by templates (no model call), the scorecard for the week and
+the 13 before it, and the decisions waiting in business/STRATEGY.md.
+
+Runs Mondays 07:00 IST (launchd/io.etherwise.v3.week-review) for the week that
+ended the night before — Sunday-night hours land late. A written review is a
+record of what the numbers said then (owed and the likely month are as of
+writing), so an existing file is never replaced unless --force. Writing goes
+through the runner, so every run is in the run log; the dry run reads only.
+Nothing is sent anywhere.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import runner                                        # noqa: E402
+from modules.cockpit import week as wk                         # noqa: E402
+
+TASK_NAME = "week_review"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="week-review", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--week", help="the Monday that starts the week, YYYY-MM-DD"
+                                   " (default: the last complete week, Mon-Sun IST)")
+    ap.add_argument("--write", action="store_true",
+                    help=f"write {wk.REVIEWS_DIR}/<Monday>.md (default: print it, write nothing)")
+    ap.add_argument("--force", action="store_true", help="replace a review that is already written")
+    ap.add_argument("--db", help="read this database instead of the live one (a copy); a --write"
+                                 " run is recorded in it too")
+    args = ap.parse_args(argv)
+    db_path = Path(args.db) if args.db else None
+
+    if not args.write:
+        payload = wk.week(db_path, week=args.week)
+        if payload.get("error"):
+            print(f"week-review: {payload['error']}", file=sys.stderr)
+            return 2
+        print(wk.markdown(payload))
+        return 0
+
+    # refuse a bad --week before the runner opens a run for it
+    probe, err = wk.pick_week(args.week, wk.home._today(None))
+    if err:
+        print(f"week-review: {err}", file=sys.stderr)
+        return 2
+    target = wk.REVIEWS_DIR / f"{probe.isoformat()}.md"
+
+    def task(ctx):
+        if target.exists() and not args.force:
+            raise runner.TaskSkip(f"{target.name} is already written — a review is a record of"
+                                  " what the numbers said then; --force replaces it")
+        payload = wk.week(ctx.db_path, week=probe.isoformat())
+        if payload.get("error"):
+            raise ValueError(payload["error"])
+        md = wk.markdown(payload)
+        wk.REVIEWS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(md)
+        os.replace(tmp, target)                       # never a half-written review
+        lines = payload["lines"]
+        dec = payload.get("decisions") or {}
+        ctx.log(f"week review {probe.isoformat()}: {target} ({len(md.encode())} bytes,"
+                f" {sum(1 for x in lines if x['measured'])}/{len(lines)} lines measured,"
+                f" {len(dec.get('items') or [])} decisions waiting)")
+        return {"week": probe.isoformat(), "file": str(target), "bytes": len(md.encode()),
+                "lines_measured": sum(1 for x in lines if x["measured"]),
+                "decisions_waiting": len(dec.get("items") or []),
+                "decisions_error": dec.get("error")}
+
+    res = runner.run_task(TASK_NAME, task, module="cockpit", db_path=db_path)
+    print(json.dumps({"status": res.status, "metrics": res.metrics, "file": str(target)}, default=str))
+    return 0 if res.status in ("completed", "skipped_empty") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

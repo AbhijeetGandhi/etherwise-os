@@ -27,6 +27,10 @@ from modules.cockpit import actions, data, home, leads, lifecycle, linkedin, pro
 from modules.cockpit import owed  # Money › Owed to you (GET /api/money/owed)
 from modules.cockpit import portfolio  # Clients › Portfolio + a page per client (GET /api/clients/portfolio|page)
 from modules.cockpit import systems  # Systems › every system by family (GET /api/systems)
+from modules.cockpit import sales  # Sales › channels side by side + the deals board (GET /api/sales)
+from modules.cockpit import week  # Week › how did the week go? (GET /api/week?week=<Monday>)
+from modules.cockpit import team  # Team › joining, job posts, hours per person, payroll totals (GET /api/team|/api/team/person)
+from modules.cockpit import search  # ⌘K: clients, invoices, transactions, people, facts (GET /api/search)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _CT = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
@@ -50,6 +54,9 @@ GET_ROUTES: dict = {
     "/api/clients/portfolio": portfolio.portfolio,
     "/api/clients/page": portfolio.client_page,
     "/api/knowledge": data.knowledge,
+    # ⌘K (2026-12-05): ?q= -> clients, invoices, transactions, people and cited
+    # facts, ranked + capped; pages are static in js/palette.js. Read-only, no model.
+    "/api/search": search.search,
     "/api/system": data.system,
     "/api/systems": systems.systems,  # the systems catalogue, grouped by where the data comes from
     "/api/money": data.money,
@@ -73,6 +80,11 @@ GET_ROUTES: dict = {
     # client is now + the win-back list (doctor-gated), the agents and the
     # knowledge base. No params; the page reads /api/upwork/funnel beside it.
     "/api/lifecycle": lifecycle.lifecycle,
+    # Sales (2026-12-05, the redesign's phase 3): "where's the next client?" —
+    # Home's proposal/reply/LinkedIn twins, the constraint, the deals board
+    # placed by evidence, the old leads grouped by company, the best drafts.
+    # No params; every card ships with its evidence, so no drill route.
+    "/api/sales": sales.sales,
     # Hours (2026-10-19): ClickUp time, read-only, inside the Clients tab.
     # Every figure carries its as-of and drills to the entries behind it.
     "/api/hours": data.hours_overview,
@@ -91,7 +103,16 @@ GET_ROUTES: dict = {
     # winning?" and the board. Built on the Money readers, the invoices table,
     # Ops (hours, tasks, automation incidents) and his promises. No params.
     "/api/home": home.home,
+    # Week (2026-12-05, redesign phase 3): five lines written from the numbers,
+    # Home's scorecard for that week + the 13 before it, decisions waiting
+    # (business/STRATEGY.md). ?week=<Monday>, validated in the reader.
+    "/api/week": week.week,
     "/api/work": home.work,
+    # Team (2026-12-05, phase 3): "who's doing what?" — joining now, his own
+    # job posts, hours per person (Ops), payroll as monthly TOTALS only. The
+    # drill (?person=<id>[&frm=&to=]) is one person's Ops entries + open tasks.
+    "/api/team": team.team,
+    "/api/team/person": team.team_person,
     "/api/nudges": data.nudges,   # M4 Chief-of-Staff Nudge Queue
     # the capture box's poll target (?note_id=N): "is it a card yet, and if not
     # what did the classifier decide instead?" The classifying runs in a child
@@ -205,6 +226,11 @@ QUERY_PARAMS: dict = {
     # /api/note — which captured note the box is polling. Validated in the
     # reader (integer or a 200 carrying {"error": …}).
     "note_id": "notes.id, integer",
+    # /api/team/person — whose Ops entries / open tasks (an Ops user id, a
+    # directory email, or 'name:<Ops display name>'). Validated in
+    # team.team_person: an unknown one is a 200 carrying {"error"}. Its window
+    # is the `frm`/`to` pair registered above (YYYY-MM-DD, at most 120 days).
+    "person": "Ops user id / directory email / name:<Ops display name>",
 }
 
 POST_ROUTES: dict = {

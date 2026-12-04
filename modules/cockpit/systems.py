@@ -495,6 +495,14 @@ CATALOGUE: Tuple[dict, ...] = (
      "why": "a Mac that slept skips scheduled runs; this restarts what is overdue",
      # actions.py: it kicks other jobs — an indirect exec surface
      "no_run": "starts other jobs — never from a button"},
+    {"id": "week_review", "family": "house", "name": "The week's review (Monday)",
+     "label": "io.etherwise.v3.week-review", "task": "week_review",
+     # weekly, Mondays 07:00: a week and a day before a missed one reads late
+     "sources": (), "max_age_hours": 192,
+     "reads": "the scorecard, money, invoices, Ops and the decision log in STRATEGY.md",
+     "feeds": (), "feeds_also": "reports/week-reviews/ and the Week page",
+     "why": "the board memo, written every week from the numbers — the last by hand was 27 Aug",
+     "no_run": "on its own schedule — by hand: bin/week-review"},
     {"id": "backup_db", "family": "house", "name": "Database backup (verified)",
      "label": "io.etherwise.v3.backup-db", "task": "backup_db",
      "sources": ("db_backup",),

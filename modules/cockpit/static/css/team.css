@@ -1,0 +1,128 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   team.css — Team, "who's doing what?" (the cockpit redesign, phase 3,
+   2026-12-05). Tokens only (tokens.css rule 1: no colour literal outside that
+   file), so light and dark are peers. Every selector is prefixed tm- so
+   nothing leaks; the cards reuse home.css's hm-card / hm-ch / hm-chip /
+   hm-callout (the house look) and viz.js's .vz-bar for the week bars.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── head + KPIs ───────────────────────────────────────────────────────────── */
+.tm-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.tm-head h1 { font-size: var(--text-xl); font-weight: 700; letter-spacing: -.01em; margin: 0; }
+.tm-head p { margin: 4px 0 0; color: var(--muted-foreground); font-size: var(--text-sm); }
+.tm-asof { font-size: var(--text-xs); color: var(--muted-foreground); white-space: nowrap; }
+.tm-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+@media (max-width: 1000px) { .tm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.tm-grid { display: grid; gap: 16px; margin-bottom: 16px; align-items: start; }
+.tm-grid.top { grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); }
+.tm-grid.split { grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); }
+.tm-grid.one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1100px) { .tm-grid.top, .tm-grid.split { grid-template-columns: 1fr; } }
+
+.tm-dim { color: var(--muted-foreground); font-size: var(--text-xs); }
+.tm-sub { font-size: 11px; color: var(--muted-foreground); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tm-overdue { color: var(--destructive); }
+.tm-ok { color: var(--success); font-size: var(--text-xs); font-weight: 600; }
+.tm-foot { font-size: var(--text-xs); color: var(--muted-foreground); line-height: 1.55; margin-top: 12px;
+  padding-top: 10px; border-top: 1px solid var(--border); }
+.tm-link { all: unset; cursor: pointer; color: var(--info); font-size: inherit; }
+.tm-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tm-link:focus-visible, .tm-fig:focus-visible, .tm-cellfig:focus-visible, .tm-step:focus-visible {
+  outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* ── avatars ───────────────────────────────────────────────────────────────── */
+.tm-avatar { width: 32px; height: 32px; border-radius: 9px; flex: none; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; background: var(--muted); color: var(--foreground); border: 1px solid var(--border); }
+.tm-avatar.all { background: var(--accent); color: var(--muted-foreground); font-size: 14px; }
+
+/* ── joining now ───────────────────────────────────────────────────────────── */
+.tm-join { padding: 14px 0; border-top: 1px solid var(--border); }
+.tm-join:first-of-type { border-top: 0; padding-top: 2px; }
+.tm-join-top { display: flex; align-items: center; gap: 12px; }
+.tm-join-who { min-width: 0; flex: 1; }
+.tm-join-name { font-weight: 650; font-size: var(--text-sm); line-height: 1.3; }
+.tm-join-sub { font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 2px; line-height: 1.4; }
+.tm-count { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tm-bar { height: 5px; border-radius: 999px; background: var(--muted); margin: 10px 0 10px 44px; overflow: hidden; }
+.tm-bar i { display: block; height: 100%; border-radius: 999px; background: var(--success); }
+.tm-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-left: 44px; }
+.tm-step { cursor: help; text-decoration: none; }
+a.tm-step { cursor: pointer; }
+a.tm-step:hover { border-color: var(--success); }
+.hm-chip.tm-step.none { background: transparent; border-style: dashed; color: var(--muted-foreground); }
+.tm-gate { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0 44px; font-size: var(--text-xs);
+  color: var(--muted-foreground); line-height: 1.45; }
+.tm-gate .ico { flex: none; margin-top: 1px; }
+.tm-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.tm-legend .hm-chip { font-size: 11px; padding: 2px 8px; cursor: default; }
+.tm-legend + .tm-foot { border-top: 0; padding-top: 0; margin-top: 8px; }
+
+/* ── open job posts ────────────────────────────────────────────────────────── */
+.tm-post { padding: 12px 0; border-top: 1px solid var(--border); }
+.tm-post:first-of-type { border-top: 0; padding-top: 2px; }
+.tm-post-top { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
+.tm-post-t { font-weight: 650; font-size: var(--text-sm); line-height: 1.35; min-width: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tm-post-top .hm-chip { flex: none; }
+.tm-funnel { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tm-fig { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; padding: 5px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); font-size: var(--text-xs);
+  color: var(--muted-foreground); transition: border-color var(--dur-fast) var(--ease); }
+.tm-fig b { font-size: var(--text-md); color: var(--foreground); font-variant-numeric: tabular-nums; font-weight: 700; }
+.tm-fig:hover { border-color: var(--border-strong); }
+.tm-post-sub { font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 8px; line-height: 1.45; }
+.tm-post.doc { border-top-style: dashed; }
+
+/* ── hours per person ──────────────────────────────────────────────────────── */
+.tm-gapline { margin-bottom: 12px; }
+.tm-gapline .tm-link { color: var(--foreground); font-weight: 600; text-decoration: underline;
+  text-decoration-color: var(--warning-border); text-underline-offset: 2px; }
+.tm-tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.tm-table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: var(--text-sm); }
+.tm-table thead th { text-align: left; font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--muted-foreground); padding: 10px 8px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  background: var(--card); vertical-align: bottom; }
+.tm-table thead th small { display: block; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none;
+  color: var(--muted-foreground); opacity: .85; margin-top: 2px; }
+.tm-table th.num, .tm-table td.num { text-align: right; }
+.tm-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.tm-table th:first-child, .tm-table td:first-child { padding-left: 14px; }
+.tm-table th:last-child, .tm-table td:last-child { padding-right: 14px; }
+.tm-table tr.tm-noops td { background: color-mix(in srgb, var(--muted) 45%, var(--card)); }
+.tm-table tr.tm-total td { border-bottom: 0; background: var(--muted); }
+.tm-who { display: flex; align-items: center; gap: 10px; min-width: 170px; max-width: 230px; }
+.tm-who-t { min-width: 0; }
+.tm-name { font-weight: 650; line-height: 1.3; display: flex; align-items: center; gap: 6px; }
+.tm-you { font-size: 10.5px; padding: 1px 7px; }
+.tm-role { font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 2px; line-height: 1.35; }
+.tm-status { color: var(--warning); }
+.tm-barcell { width: 148px; }
+.tm-bars { line-height: 0; cursor: pointer; }
+.tm-weeks { display: block; overflow: visible; }
+.tm-weeks .tm-wk:hover { fill: var(--chart-3); }
+.tm-weeks .tm-wk.zero { fill: var(--border-strong); }
+.tm-weeks .tm-wk-none { fill: var(--border-strong); opacity: .55; }
+.tm-cellfig { all: unset; cursor: pointer; display: inline-block; font-weight: 650; font-variant-numeric: tabular-nums;
+  white-space: nowrap; border-radius: 6px; padding: 2px 5px; margin: -2px -5px; }
+.tm-cellfig:hover { background: var(--accent); }
+.tm-cellfig.zero { color: var(--muted-foreground); font-weight: 500; }
+.tm-cellfig.warn { color: var(--warning); }
+.tm-open { min-width: 120px; }
+.tm-open .tm-sub { white-space: normal; max-width: 170px; line-height: 1.4; }
+
+/* ── payroll ───────────────────────────────────────────────────────────────── */
+.tm-paychart { cursor: pointer; }
+.tm-paychart .vz-bar:hover { fill: var(--chart-3); }
+.tm-paysum { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; font-size: var(--text-sm);
+  color: var(--muted-foreground); margin-top: 6px; }
+.tm-paysum b { color: var(--foreground); }
+.tm-paysum .tm-link { color: var(--muted-foreground); }
+.tm-paysum .tm-link:hover b { color: var(--info); }
+
+/* ── loose ends ────────────────────────────────────────────────────────────── */
+.tm-loose { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; padding: 10px 0;
+  border-top: 1px solid var(--border); font-size: var(--text-sm); line-height: 1.45; }
+.tm-loose:first-of-type { border-top: 0; padding-top: 2px; }
+.tm-loose > .ico { color: var(--warning); margin-top: 3px; }
+.tm-loose .tm-dim { margin-top: 3px; }

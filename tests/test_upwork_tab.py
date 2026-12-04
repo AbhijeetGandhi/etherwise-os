@@ -793,9 +793,11 @@ class TestUpworkSection(unittest.TestCase):
         app = (STATIC / "js" / "app.js").read_text()
         ids = re.findall(r'\{ id: "([a-z]+)"', app)
         # 2026-12-04 redesign (Direction A): Pipeline is "Sales" in the
-        # Business group and Upwork leads the Machine room right after Money
+        # Business group and Upwork leads the Machine room, right after the
+        # Business group's last page (Week, since phase 3 on 2026-12-05)
         self.assertEqual(ids.index("pipeline"), 3)             # keyboard digit 4
-        self.assertEqual(ids.index("upwork"), ids.index("money") + 1)
+        self.assertEqual(ids.index("upwork"), ids.index("week") + 1)
+        self.assertEqual(ids[4:7], ["money", "team", "week"])
         self.assertNotRegex(app, r'pipeline: "upwork"')
 
     def test_section_file_imports_house_primitives_only_and_never_sends(self):
