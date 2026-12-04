@@ -328,13 +328,18 @@ def _ops(db_path, today: date) -> dict:
                         hw[_monday(dd)] += (r["ms"] or 0) / 3.6e6
                 out["hours_week"] = [round(hw.get(w, 0.0), 1) for w in weeks]
                 td = defaultdict(int)
+                first_done = None
                 for r in conn.execute(
                         "SELECT closed_ms FROM hours_tasks WHERE source='ops' AND gone_at IS NULL"
                         " AND status_code='done' AND closed_ms IS NOT NULL"):
                     dd = datetime.fromtimestamp(r["closed_ms"] / 1000, config.TZ).date()
+                    first_done = dd if first_done is None or dd < first_done else first_done
                     if dd >= weeks[0]:
                         td[_monday(dd)] += 1
-                out["tasks_week"] = [td.get(w, 0) for w in weeks]
+                # tasks migrated from ClickUp carry no finish date, so weeks
+                # before the first dated finish are NOT MEASURED (—), not zero
+                out["tasks_week"] = [None if first_done is None or w + timedelta(days=6) < first_done
+                                     else td.get(w, 0) for w in weeks]
                 cut = (today - timedelta(days=6)).isoformat()
                 out["by_client_7d"] = [
                     {"client_id": r["client_id"], "name": r["space_name"], "hours": round((r["ms"] or 0) / 3.6e6, 1)}
@@ -392,11 +397,17 @@ def _ops(db_path, today: date) -> dict:
                 # weeks the sync has watched — never a guessed history)
                 rows_all = [dict(r) for r in conn.execute(
                     "SELECT since, resolved_at, first_seen_at FROM ops_incidents")]
+                # first_seen_at is the sync's IST clock; since/resolved_at are
+                # Ops' UTC. Compare datetimes in UTC, never mixed strings.
+                try:
+                    first_utc = datetime.fromisoformat(first.replace("T", " ")[:19]) - timedelta(hours=5, minutes=30)
+                except ValueError:
+                    first_utc = now
                 vals = []
                 for w in weeks:
                     end = min(datetime.combine(w + timedelta(days=7), datetime.min.time()) - timedelta(hours=5, minutes=30),
                               now)
-                    if end.strftime("%Y-%m-%d %H:%M:%S") < first.replace("T", " ")[:19]:
+                    if end < first_utc:
                         vals.append(None)
                         continue
                     n = 0
