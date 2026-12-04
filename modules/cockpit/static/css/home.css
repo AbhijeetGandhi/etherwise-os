@@ -84,6 +84,7 @@
 .hm-ico.systems { background: var(--destructive-soft); color: var(--destructive); }
 .hm-ico.clients { background: var(--success-soft); color: var(--success); }
 .hm-ico.sales { background: var(--info-soft); color: var(--info); }
+.hm-ico.team { background: var(--chart-1-soft); color: var(--chart-1); }
 .hm-item .tt { font-weight: 600; font-size: var(--text-sm); line-height: 1.35; }
 .hm-item .why { color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.45; margin-top: 2px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -155,6 +156,7 @@
   padding: 10px 11px; margin-bottom: 8px; cursor: grab; box-shadow: var(--shadow-sm); }
 .wb-card.a-money { border-left-color: var(--chart-4); } .wb-card.a-systems { border-left-color: var(--chart-5); }
 .wb-card.a-clients { border-left-color: var(--chart-3); } .wb-card.a-sales { border-left-color: var(--chart-2); }
+.wb-card.a-team { border-left-color: var(--chart-1); }
 .wb-card.dragging { opacity: .4; }
 .wb-card .kt { font-weight: 600; font-size: var(--text-sm); line-height: 1.35; }
 .wb-card .kw { color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.45; margin-top: 4px;

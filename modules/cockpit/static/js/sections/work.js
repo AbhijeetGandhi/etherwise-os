@@ -6,9 +6,11 @@
 // The SYSTEM decides what a card is: one card per call with only HIS promises
 // on it (his rule: "just do mine"; anything older than 14 days closed itself
 // unless it matters), an invoice to chase, money on its way, ONE card for
-// client automations stuck more than two days, and the card engine's own
-// escalations. HE decides where it sits: drag it, or use the buttons. Lanes
-// live in work_lanes (POST /api/work/move); nothing here sends anything.
+// client automations stuck more than two days, a person he hired waiting on
+// his reply in the Upwork chat (2026-12-05 — the reply itself clears it), and
+// the card engine's own escalations. HE decides where it sits: drag it, or use
+// the buttons. Lanes live in work_lanes (POST /api/work/move); nothing here
+// sends anything — "Open the chat" opens Upwork, it never answers for him.
 // ═══════════════════════════════════════════════════════════════════════════
 "use strict";
 
@@ -22,7 +24,9 @@ const COLS = [
   { id: "waiting", label: "Waiting on others", hint: "Comes back by itself if it goes late." },
   { id: "later", label: "Later", hint: "Parked with a date; returns to Triage that day." },
 ];
-const AREAS = [["all", "Everything"], ["money", "Money"], ["clients", "Clients"], ["sales", "Sales"], ["systems", "Systems"]];
+const AREAS = [["all", "Everything"], ["money", "Money"], ["clients", "Clients"], ["sales", "Sales"], ["team", "Team"], ["systems", "Systems"]];
+// cards HE can close by hand; the rest close themselves (money lands, a fix lands)
+const HAND_CLOSED = ["call", "nudge", "hire"];
 const FILTER_KEY = "ew_cockpit_work_area";
 const DAY = (iso) => (iso ? new Date(iso.slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
 
@@ -63,16 +67,20 @@ function cardNode(c, ctx) {
         const v = window.prompt("Back in Triage on (YYYY-MM-DD):", d);
         if (v) move(ctx, c, "later", { wake_on: v });
       } } }, "Later…"),
-      ["call", "nudge"].includes(c.type) ? el("button", { type: "button", on: { click: (e) => { e.stopPropagation(); move(ctx, c, "done"); } } }, "Done") : null,
-      ["call", "nudge"].includes(c.type) ? el("button", { type: "button", on: { click: (e) => { e.stopPropagation(); move(ctx, c, "dropped"); } } }, "Drop") : null,
-      c.url ? el("button", { type: "button", on: { click: (e) => { e.stopPropagation(); window.open(c.url, "_blank", "noopener"); } } }, "Open link") : null,
+      HAND_CLOSED.includes(c.type) ? el("button", { type: "button", on: { click: (e) => { e.stopPropagation(); move(ctx, c, "done"); } } }, "Done") : null,
+      HAND_CLOSED.includes(c.type) ? el("button", { type: "button", on: { click: (e) => { e.stopPropagation(); move(ctx, c, "dropped"); } } }, "Drop") : null,
+      c.url ? el("button", { type: "button", on: { click: (e) => { e.stopPropagation(); window.open(c.url, "_blank", "noopener"); } } },
+        c.type === "hire" ? "Open the chat" : "Open link") : null,
     ]),
   ]);
+  // every string here is set as TEXT (el() children), never as html — a hire's
+  // message is untrusted participant content
   const node = el("div", { class: `wb-card a-${c.area || "clients"}`, attrs: { draggable: "true", "data-key": c.key } }, [
     el("div", "kt", c.title),
     c.why ? el("div", "kw", c.why) : null,
     el("div", "meta", [
       c.client ? el("span", "hm-chip good", c.client) : null,
+      c.who ? el("span", "hm-chip info", c.who) : null,
       c.source ? el("span", "hm-chip", c.source) : null,
       c.wake_on ? el("span", "hm-chip info", "back " + DAY(c.wake_on)) : null,
       el("span", "age", ago(c.day || c.since)),
@@ -131,7 +139,7 @@ export async function render(root, ctx) {
       e.preventDefault(); done.classList.remove("over");
       const c = byKey[e.dataTransfer.getData("text/plain")];
       if (!c) return;
-      if (!["call", "nudge"].includes(c.type)) { toast("This one closes by itself when the money or the fix lands.", true); return; }
+      if (!HAND_CLOSED.includes(c.type)) { toast("This one closes by itself when the money or the fix lands.", true); return; }
       move(ctx, c, "done");
     });
     board.appendChild(done);

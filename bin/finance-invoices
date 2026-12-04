@@ -148,6 +148,12 @@ def print_findings(rep, problems) -> None:
     for c in p["closed"]:
         if c["was"] == inv.OPEN:
             print(f"   = {c['id']} closed since the last read ({c['reason'] or 'no reason given'})")
+    for c in (rep.get("paid_by_reference") or {}).get("closed", []):
+        print(f"   = {c['id']} ({c['invoice_no']}) paid by transfer — {c['receipt']} on {c['paid_on']}"
+              " names it; closed (the Wise link was never used)")
+    for m in (rep.get("paid_by_reference") or {}).get("amount_mismatch", []):
+        print(f"!! {m['id']} ({m['invoice_no']}): still open — a receipt names it at a different amount:"
+              f" {', '.join(m['receipts'])}")
     for m in rep["match"]["matched"]:
         print(f"   = {m['id']} paid by {m['receipt']} on {m['paid_on']} ({m['how']})")
     for m in rep["match"]["ref_amount_mismatch"]:
@@ -248,7 +254,9 @@ def _live(ctx, args) -> dict:
             "updated": len(rep["ingest"]["updated"]), "pages_read": p["checked"],
             "read_errors": len(p["errors"]) + len(p["unknown"]), "closed_now": len(p["closed"]),
             "rate_limited": bool(rep["rate_limited"]), "not_read": len(rep["not_read"]),
-            "matched": len(rep["match"]["matched"]), "open": len(snap["invoices"]),
+            "matched": len(rep["match"]["matched"]),
+            "paid_by_transfer": len((rep.get("paid_by_reference") or {}).get("closed", [])),
+            "open": len(snap["invoices"]),
             "open_usd_minor": usd.get("amount_minor", 0), "unverified": len(snap["unverified"]),
             "untracked": len(rep["ingest"]["untracked"]), "mailbox_problems": len(problems),
             "dry_run": False}

@@ -191,6 +191,20 @@ class Explorer(unittest.TestCase):
         self.assertNotIn("PERSON", sweep[5])
         self.assertIn("salary payment", sweep[5])
 
+    def test_a_sweep_that_names_a_payee_without_saying_salary_hides_the_name_too(self):
+        # 5 Dec 2026: 47 sweep lines carry a NEFT/IMPS leg naming who was paid
+        # with no "salary" in them — the amount would read as that person's pay
+        got = self.run_js({
+            "neft": "shownDesc({b: 'sweep', d: 'Auto sweep in from 1031/Principal:50000/ NEFT/IDFB/PERSON THREE/HDFC/Nov'})",
+            "imps": "shownDesc({b: 'sweep', d: 'Auto sweep in from 1031/ IMPS-OPM/6190/PERSON FOUR/PUNB/x'})",
+            "plain": "shownDesc({b: 'sweep', d: 'Auto sweep in from 1031/Principal:50000/ interest'})",
+            "notsweep": "shownDesc({b: 'opex', d: 'NEFT/IDFB/SOME VENDOR/HDFC/tools'})",
+        })
+        for k in ("neft", "imps"):
+            self.assertEqual(got[k], {"d": "Auto-sweep from a fixed deposit to cover a payment", "redacted": True}, k)
+        self.assertEqual(got["plain"]["redacted"], False)              # a sweep with no payment leg stays as is
+        self.assertEqual(got["notsweep"]["redacted"], False)           # only sweeps: a vendor payment is shown
+
     def test_a_cut_month_sums_only_the_payments_inside_it(self):
         rows, _ = self.sel(what="payroll", when="custom", **{"from": "2026-11-29", "to": "2026-11-30"})
         self.assertEqual([(r[1], r[4]) for r in rows], [(-152745, 1)])

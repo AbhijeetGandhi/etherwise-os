@@ -157,6 +157,64 @@ class Board(unittest.TestCase):
         self.assertIs(server.POST_ROUTES["/api/work/move"], home.work_move)
 
 
+class HireCards(unittest.TestCase):
+    """A person he hired waiting on him in the Upwork chat (2026-12-05, his "are
+    you not checking the upwork chats"). Seeded through the hiring rail with
+    tests/test_hire_chats.py's wire-shaped org: Kamran asked him a question on
+    1 Dec; Maulik's plan is addressed to Jay; Huzaifa said "done thanks"."""
+    KAM = "room_aa38c0757b73200b94207ba6c8825d6b"
+
+    def setUp(self):
+        from tests.test_hire_chats import seed_chats
+        self.tmp, self.path = _db()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        seed_chats(self.path)
+
+    def board(self, now="2026-12-05T06:30:00+00:00"):
+        from datetime import datetime
+        w = home.work(self.path, today=now[:10], _now=datetime.fromisoformat(now))
+        return w, [c for col in w["columns"].values() for c in col if c["type"] == "hire"]
+
+    def test_only_kamran_waits_on_him(self):
+        w, cards = self.board()
+        self.assertEqual(len(cards), 1)                       # not Maulik (Jay's), not Huzaifa (a thank-you)
+        c = cards[0]
+        self.assertEqual(c["key"], f"hire:{self.KAM}:story_k13")
+        self.assertEqual(c["title"], "Kamran is waiting on you since 1 Dec")
+        # the question first (a card shows three lines), then how the message starts
+        self.assertTrue(c["why"].startswith("Asks: “Which do you prefer?” — Hi Abhijeet, thanks for these."))
+        self.assertEqual((c["area"], c["source"], c["lane"], c["who"]),
+                         ("team", "Upwork chat", "triage", "Kamran Mumtaz"))
+        self.assertTrue(c["url"].endswith(f"/ab/messages/rooms/{self.KAM}"))
+        self.assertIn(c["key"], [n["key"] for n in w["needs_you"]])       # Home's Needs you
+
+    def test_not_before_twelve_hours(self):
+        _, cards = self.board(now="2026-12-01T20:00:00+00:00")           # 5.6 h after it
+        self.assertEqual(cards, [])
+
+    def test_a_newer_message_is_a_new_card_and_his_reply_clears_it(self):
+        from tests.test_hire_chats import FakeMCP, rooms_wire, seed_chats, story
+        home.work_move(self.path, {"key": f"hire:{self.KAM}:story_k13", "lane": "dropped",
+                                   "title": "Kamran is waiting on you since 1 Dec"})
+        self.assertEqual(self.board()[1], [])                 # dropped: gone from the board
+        wire = rooms_wire()
+        wire[self.KAM].append(story("story_k14", "2026-12-04T09:00:00.000Z", "Hi Abhijeet, any update on the copy?",
+                                    "Kamran M.", "freelancer"))
+        seed_chats(self.path, session=FakeMCP(stories=wire))
+        cards = self.board()[1]
+        self.assertEqual([c["key"] for c in cards], [f"hire:{self.KAM}:story_k14"])
+        wire[self.KAM].append(story("story_k15", "2026-12-04T12:00:00.000Z", "Going with (b).",
+                                    "Abhijeet G.", "client", me=True))
+        seed_chats(self.path, session=FakeMCP(stories=wire))
+        self.assertEqual(self.board()[1], [])                 # he answered in the chat
+
+    def test_done_on_a_hire_card_never_touches_the_card_engine(self):
+        with mock.patch("modules.cockpit.actions.cos_nudge") as cos:
+            r = home.work_move(self.path, {"key": f"hire:{self.KAM}:story_k13", "lane": "done"})
+        self.assertTrue(r["ok"])
+        cos.assert_not_called()
+
+
 class OpsCutover(unittest.TestCase):
     """The ClickUp archive goes quiet the moment Ops rows exist — every hours
     reader reads gone_at IS NULL, so this is the whole switch — and comes back

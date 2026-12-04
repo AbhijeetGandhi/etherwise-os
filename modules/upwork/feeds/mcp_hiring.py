@@ -36,7 +36,28 @@ TWO WIRE FACTS:
     this side, so the number is parsed out of the display or it is not known.
     Never invented.
 
-Read-only. Nothing here posts a job, invites, shortlists, offers or hires.
+THE CHATS WITH THE PEOPLE HE HIRED (2026-12-05). The Team page asked him "Is
+Kamran working? Did the two developers sign NDAs?"; he answered "bro why do
+you need to ask kamran questions are you not checking the upwork chats". So
+the same run, on the same org, now also reads those chats:
+  * `list_offers list` states=[contract_started] — who he hired, on which
+    post, from when (newest first; one call). The offer's own text and terms
+    are never kept: they carry the rate;
+  * `get_messages find_room` context offer — ONCE per hire, to learn its room
+    (the room id is kept, so it is never asked again);
+  * `get_messages list_rooms` — the change detector: a hire room whose
+    lastActivity has not moved since the last read costs nothing more;
+  * `get_messages list_messages` — NEWEST FIRST, paged by cursor while
+    hasMore, stopping at the first story already held (a first read goes back
+    to two days before the offer's start, at most HIRE_STORIES_MAX_PAGES).
+What the stories MEAN (agreement signed, NDA sent or not, who owes the reply)
+is modules/upwork/hire_chats.py — network-free, shared by Team and Work.
+The text is UNTRUSTED participant content, stored as data; attachment links
+(signed S3 URLs — one is a .env file) are never stored, only file names. A
+failure here is filed as an anomaly and costs the chats, never the postings.
+
+Read-only. Nothing here posts a job, invites, shortlists, offers, hires,
+replies, reacts or marks anything read.
 """
 from __future__ import annotations
 
@@ -46,15 +67,33 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from core import config, db, runner
+from modules.upwork import hire_chats as hc
 from modules.upwork.feeds import mcp_search
 
 POSTING_TOOL = "get_job_posting"
 PROPOSAL_TOOL = "list_client_proposals"
 RATE_TOOL = "get_rate_insights"
+OFFERS_TOOL = "list_offers"
+MESSAGES_TOOL = "get_messages"
 TASK_NAME = "upwork_hiring"
+
+# The hire chats' bounds (2026-12-05) — proposed for core/config.py, kept here
+# because config is not agent-writable. Measured on the live org, 5 Dec: one
+# offers page holds every hire of the last 120 days; one room page of 50 holds
+# every room that moved in weeks; Kamran's whole chat is 2 pages of 50.
+HIRED_STATES = ("contract_started",)
+HIRE_OFFERS_PAGE = 10
+HIRE_OFFERS_MAX_PAGES = 3
+HIRE_ROOMS_PAGE = 50
+HIRE_ROOMS_MAX_PAGES = 3
+HIRE_STORIES_PAGE = 50
+HIRE_STORIES_MAX_PAGES = 6           # a first read: 300 stories at most per room
+HIRE_LOOKBACK_DAYS = 2               # a first read reaches this far before the offer's start
+NO_ROOM_RETRY_DAYS = 7               # find_room's not-found is final until a chat starts
+NO_ROOM_CURSOR = "upwork_hire_noroom:%s"
 
 # a posting still taking applications
 OPEN_STATUSES = ("PUBLISHED",)
@@ -300,6 +339,385 @@ def store_rate(conn, posting_id: str, rate: dict) -> None:
          rate.get("sample"), posting_id))
 
 
+# ── the chats with the people he hired ───────────────────────────────────────
+
+def offer_row(node: dict) -> Optional[dict]:
+    """One hire from `list_offers`. Who, on which post, from when, hourly or
+    fixed — and nothing else: `messageToContractor` and the terms carry the
+    rate, so they are never read into a row."""
+    if not isinstance(node, dict) or not node.get("id"):
+        return None
+    if node.get("state") not in HIRED_STATES:
+        return None
+    prop = node.get("clientProposal") if isinstance(node.get("clientProposal"), dict) else {}
+    user = prop.get("user") if isinstance(prop.get("user"), dict) else {}
+    job = node.get("job") if isinstance(node.get("job"), dict) else {}
+    content = job.get("content") if isinstance(job.get("content"), dict) else {}
+    terms = node.get("offerTerms") if isinstance(node.get("offerTerms"), dict) else {}
+    start = mcp_search.parse_instant(terms.get("expectedStartDate"))
+    kind = {"MARKET_PLACE_HOURLY": "hourly", "MARKET_PLACE_FIXED_PRICE": "fixed"}.get(
+        str(node.get("type") or ""), None)
+    return {"offer_id": str(node["id"]),
+            "freelancer_id": str(user["id"]) if user.get("id") else None,
+            "upwork_name": unwrap(user.get("name")),
+            "job_id": str(job["id"]) if job.get("id") else None,
+            "title": unwrap(content.get("title")) or unwrap(node.get("title")),
+            "hired_on": start.date().isoformat() if start else None,
+            "contract_kind": kind}
+
+
+def fetch_hire_offers(session, org: str, log: Callable[[str], None],
+                      now: Optional[datetime] = None, days: Optional[int] = None,
+                      max_pages: Optional[int] = None) -> List[dict]:
+    """His offers that became contracts, started within `days`. Newest first,
+    so the first offer older than the window ends the paging (5 Dec: page 1
+    already reaches 2025 — one call)."""
+    now = now or datetime.now(timezone.utc)
+    cut = (now - timedelta(days=days if days is not None else hc.HIRE_DAYS)).date().isoformat()
+    out, page, seen, pages = [], 1, set(), set()
+    for _ in range(max(1, max_pages or HIRE_OFFERS_MAX_PAGES)):
+        res = mcp_search.paced_call(session, OFFERS_TOOL, {
+            "action": "list", "org_uid": org,
+            "params": {"limit": HIRE_OFFERS_PAGE, "page": page,
+                       "states": list(HIRED_STATES)}}, log) or {}
+        data = res.get("data") if isinstance(res.get("data"), dict) else {}
+        block = data.get("offersByAttribute") if isinstance(data.get("offersByAttribute"), dict) else {}
+        rows = block.get("offers")
+        if not isinstance(rows, list):
+            if not out and page == 1:
+                raise RuntimeError(f"{OFFERS_TOOL} list {org}: not an offers answer:"
+                                   f" {str(res)[:160]!r}")
+            break
+        older = False
+        for node in rows:
+            row = offer_row(node)
+            if row is None or row["offer_id"] in seen:
+                continue
+            seen.add(row["offer_id"])
+            if row["hired_on"] and row["hired_on"] >= cut:
+                out.append(row)
+            elif row["hired_on"]:
+                older = True                  # newest first: the rest is older still
+        nxt = res.get("next_page")
+        if older or not res.get("hasMore") or not nxt or nxt in pages or not rows:
+            break
+        pages.add(nxt)
+        page = nxt
+    return out
+
+
+def find_offer_room(session, org: str, offer_id: str, log: Callable[[str], None]) -> Optional[dict]:
+    """The room an offer lives in (one call per hire, ever: the id is kept).
+    Upwork: "A not-found is final until a conversation starts; do not retry
+    the same context_id" — a miss is remembered (NO_ROOM_CURSOR)."""
+    try:
+        res = mcp_search.paced_call(session, MESSAGES_TOOL, {
+            "action": "find_room", "org_uid": org,
+            "params": {"context_type": "offer", "context_id": offer_id}}, log) or {}
+    except Exception as exc:                                     # noqa: BLE001
+        log(f"find_room offer {offer_id}: {str(exc)[:160]}")
+        return None
+    data = res.get("data") if isinstance(res.get("data"), dict) else {}
+    room = data.get("offerRoom") if isinstance(data.get("offerRoom"), dict) else data.get("room")
+    return room if isinstance(room, dict) and room.get("id") else None
+
+
+def fetch_room_cards(session, org: str, log: Callable[[str], None],
+                     need_back_to: Optional[str] = None,
+                     max_pages: Optional[int] = None) -> Tuple[Dict[str, dict], Optional[str]]:
+    """({room_id: card}, the oldest lastActivity listed). Most recently active
+    first; paging stops once the list is older than `need_back_to` (the
+    oldest activity any tracked room had at its last read) — past that line a
+    room that is not listed cannot have moved."""
+    cards: Dict[str, dict] = {}
+    oldest, cursor, seen = None, None, set()
+    for _ in range(max(1, max_pages or HIRE_ROOMS_MAX_PAGES)):
+        params = {"limit": HIRE_ROOMS_PAGE}
+        if cursor:
+            params["cursor"] = cursor
+        res = mcp_search.paced_call(session, MESSAGES_TOOL, {
+            "action": "list_rooms", "org_uid": org, "params": params}, log) or {}
+        data = res.get("data") if isinstance(res.get("data"), dict) else {}
+        rooms = data.get("rooms")
+        if not isinstance(rooms, list):
+            if not cards:
+                raise RuntimeError(f"{MESSAGES_TOOL} list_rooms {org}: not a room answer:"
+                                   f" {str(res)[:160]!r}")
+            break
+        for r in rooms:
+            if isinstance(r, dict) and r.get("id"):
+                cards.setdefault(r["id"], r)
+                la = hc.norm_ts(r.get("lastActivity"))
+                if la and (oldest is None or la < oldest):
+                    oldest = la
+        nxt = res.get("next_cursor")
+        if not res.get("hasMore") or not rooms:
+            oldest = None                       # the whole list was read: nothing is older
+            break
+        if not nxt or nxt in seen:              # a pager that does not move: stop, stay unsure
+            break
+        if need_back_to is None or (oldest and oldest <= need_back_to):
+            break
+        seen.add(nxt)
+        cursor = nxt
+    return cards, oldest
+
+
+def moved(room: dict, card: Optional[dict], listed_back_to: Optional[str]) -> bool:
+    """Does this hire room need a read? Never read: yes. Listed: only when its
+    lastActivity is past what the last read saw. Not listed: only when the
+    list stops short of its last activity (it could have moved unseen)."""
+    held = room.get("last_activity_dt")
+    if not room.get("last_read_at") or not held:
+        return True
+    if card is not None:
+        la = hc.norm_ts(card.get("lastActivity"))
+        return bool(la and la > held)
+    return listed_back_to is not None and listed_back_to > held
+
+
+def fetch_stories(session, org: str, room_id: str, log: Callable[[str], None], *,
+                  known: set, floor: Optional[str] = None,
+                  max_pages: Optional[int] = None) -> List[dict]:
+    """A room's stories, NEWEST FIRST, paged by cursor while hasMore. Stops at
+    the first story already held, at `floor` (a first read goes no further
+    back than the hire), or at the page budget — whichever comes first."""
+    out, cursor, seen = [], None, set()
+    for _ in range(max(1, max_pages or HIRE_STORIES_MAX_PAGES)):
+        params = {"room_id": room_id, "limit": HIRE_STORIES_PAGE}
+        if cursor:
+            params["cursor"] = cursor
+        res = mcp_search.paced_call(session, MESSAGES_TOOL, {
+            "action": "list_messages", "org_uid": org, "params": params}, log) or {}
+        data = res.get("data") if isinstance(res.get("data"), dict) else {}
+        stories = data.get("roomStories") if isinstance(data.get("roomStories"), dict) else None
+        if stories is None:
+            if not out:
+                raise RuntimeError(f"{MESSAGES_TOOL} list_messages {room_id}: not a story"
+                                   f" answer: {str(res)[:160]!r}")
+            break
+        edges = [e for e in (stories.get("edges") or []) if isinstance(e, dict)]
+        stop = False
+        for e in edges:
+            node = e.get("node") if isinstance(e.get("node"), dict) else e
+            if node.get("id") in known:
+                stop = True
+                break
+            ts = hc.norm_ts(node.get("createdDateTime"))
+            if floor and ts and ts < floor:
+                stop = True
+                break
+            out.append(node)
+        info = stories.get("pageInfo") or {}
+        more = res.get("hasMore") if "hasMore" in res else info.get("hasNextPage")
+        nxt = res.get("next_cursor") or info.get("endCursor")
+        if stop or not more or not nxt or nxt in seen or not edges:
+            break
+        seen.add(nxt)
+        cursor = nxt
+    return out
+
+
+def _posting_for(conn, offer: dict, topic: Optional[str]) -> Optional[str]:
+    """The post a hire belongs to: the offer's own job id when the postings
+    table holds it, else a post whose title is the room's topic."""
+    if offer.get("job_id") and conn.execute("SELECT 1 FROM upwork_job_postings WHERE id=?",
+                                            (offer["job_id"],)).fetchone():
+        return offer["job_id"]
+    for title in (topic, offer.get("title")):
+        if title:
+            r = conn.execute("SELECT id FROM upwork_job_postings WHERE title=?"
+                             " ORDER BY created_dt DESC LIMIT 1", (title,)).fetchone()
+            if r:
+                return r["id"]
+    return None
+
+
+def upsert_hire_room(conn, offer: dict, card: dict) -> str:
+    """One hire's room. `card` is find_room's answer (it carries the topic) on
+    the first sighting, the room list's card afterwards (it does not)."""
+    rid = card["id"]
+    card_topic = unwrap(card.get("topic"))
+    topic = card_topic or offer.get("title")
+    row = {"room_id": rid, "offer_id": offer["offer_id"], "freelancer_id": offer.get("freelancer_id"),
+           "person": unwrap(card.get("roomName")) or offer.get("upwork_name"),
+           "upwork_name": offer.get("upwork_name"), "topic": topic,
+           "job_posting_id": _posting_for(conn, offer, topic),
+           "room_type": card.get("roomType"), "contract_kind": offer.get("contract_kind"),
+           "hired_on": offer.get("hired_on")}
+    if conn.execute("SELECT 1 FROM upwork_hire_rooms WHERE room_id=?", (rid,)).fetchone():
+        conn.execute(
+            "UPDATE upwork_hire_rooms SET offer_id=?, freelancer_id=COALESCE(?, freelancer_id),"
+            " person=COALESCE(?, person), upwork_name=COALESCE(?, upwork_name),"
+            " topic=COALESCE(?, topic, ?), job_posting_id=COALESCE(job_posting_id, ?),"
+            " room_type=COALESCE(?, room_type), contract_kind=COALESCE(?, contract_kind),"
+            " hired_on=COALESCE(?, hired_on), last_seen_at=datetime('now') WHERE room_id=?",
+            (row["offer_id"], row["freelancer_id"], row["person"], row["upwork_name"],
+             card_topic, offer.get("title"), row["job_posting_id"], row["room_type"],
+             row["contract_kind"], row["hired_on"], rid))
+        return "updated"
+    conn.execute(
+        "INSERT INTO upwork_hire_rooms (room_id, offer_id, freelancer_id, person, upwork_name,"
+        " topic, job_posting_id, room_type, contract_kind, hired_on) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        tuple(row[k] for k in ("room_id", "offer_id", "freelancer_id", "person", "upwork_name",
+                               "topic", "job_posting_id", "room_type", "contract_kind", "hired_on")))
+    return "inserted"
+
+
+def upsert_story(conn, row: dict) -> str:
+    """A story id is Upwork's own and never changes; an edited story refreshes
+    its text, nothing else (first_seen_at stays the first sighting)."""
+    if conn.execute("SELECT 1 FROM upwork_hire_messages WHERE story_id=?",
+                    (row["story_id"],)).fetchone():
+        conn.execute(
+            "UPDATE upwork_hire_messages SET text=?, from_side=?, has_attachment=?,"
+            " attachment_names=?, mentions=? WHERE story_id=?",
+            (row["text"], row["from_side"], row["has_attachment"], row["attachment_names"],
+             row["mentions"], row["story_id"]))
+        return "updated"
+    conn.execute(
+        "INSERT INTO upwork_hire_messages (story_id, room_id, created_dt, from_name, from_side,"
+        " from_self, text, has_attachment, attachment_names, mentions) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        tuple(row[k] for k in ("story_id", "room_id", "created_dt", "from_name", "from_side",
+                               "from_self", "text", "has_attachment", "attachment_names",
+                               "mentions")))
+    return "inserted"
+
+
+def refresh_room(conn, room_id: str, card: Optional[dict], read_now: bool) -> None:
+    """The room row's summary columns, recomputed from the stories held — the
+    newest story, the offer acceptance, the last HUMAN message — plus what the
+    room list said (lastActivity, Upwork's own awaiting_reply_from)."""
+    newest = conn.execute("SELECT story_id, created_dt FROM upwork_hire_messages WHERE room_id=?"
+                          " ORDER BY created_dt DESC, story_id DESC LIMIT 1", (room_id,)).fetchone()
+    oldest = conn.execute("SELECT MIN(created_dt) m FROM upwork_hire_messages WHERE room_id=?",
+                          (room_id,)).fetchone()
+    human = conn.execute("SELECT from_name, from_side FROM upwork_hire_messages WHERE room_id=?"
+                         " AND from_side IN ('client','freelancer')"
+                         " ORDER BY created_dt DESC, story_id DESC LIMIT 1", (room_id,)).fetchone()
+    accepted = conn.execute("SELECT MIN(created_dt) m FROM upwork_hire_messages WHERE room_id=?"
+                            " AND from_side='system' AND text LIKE ?",
+                            (room_id, f"%{hc.OFFER_ACCEPTED}%")).fetchone()
+    la = hc.norm_ts(card.get("lastActivity")) if card else None
+    # a room the list did not carry keeps what was seen, or the newest story held
+    conn.execute(
+        "UPDATE upwork_hire_rooms SET latest_story_id=?, latest_message_dt=?, read_from_dt=?,"
+        " last_from=?, last_side=?, accepted_at=COALESCE(?, accepted_at),"
+        " last_activity_dt=COALESCE(?, last_activity_dt, ?),"
+        " awaiting_reply_from=CASE WHEN ? THEN ? ELSE awaiting_reply_from END,"
+        " room_type=COALESCE(?, room_type),"
+        " last_read_at=CASE WHEN ? THEN datetime('now') ELSE last_read_at END,"
+        " last_seen_at=datetime('now') WHERE room_id=?",
+        (newest["story_id"] if newest else None, newest["created_dt"] if newest else None,
+         oldest["m"] if oldest else None,
+         human["from_name"] if human else None, human["from_side"] if human else None,
+         accepted["m"] if accepted else None, la, newest["created_dt"] if newest else None,
+         1 if card is not None else 0, (card or {}).get("awaiting_reply_from"),
+         (card or {}).get("roomType"), 1 if read_now else 0, room_id))
+
+
+def _no_room_recently(conn, offer_id: str, now: datetime) -> bool:
+    r = conn.execute("SELECT value FROM sync_cursors WHERE name=?",
+                     (NO_ROOM_CURSOR % offer_id,)).fetchone()
+    when = mcp_search.parse_instant(r["value"]) if r else None
+    return bool(when and now - when < timedelta(days=NO_ROOM_RETRY_DAYS))
+
+
+def read_hire_chats(session, org: str, dbp, log: Callable[[str], None],
+                    now: Optional[datetime] = None) -> dict:
+    """The whole chats pass: hires -> their rooms -> what moved -> the new
+    stories. Network outside every transaction; one write at the end."""
+    now = now or datetime.now(timezone.utc)
+    m = {"hires": 0, "rooms": 0, "rooms_new": 0, "no_room": 0, "rooms_read": 0,
+         "stories": {"read": 0, "inserted": 0, "updated": 0, "skipped": 0}, "waiting_on_you": 0}
+    offers = fetch_hire_offers(session, org, log, now=now)
+    m["hires"] = len(offers)
+
+    with db.connect(dbp) as conn:
+        held = {r["offer_id"]: dict(r) for r in conn.execute(
+            "SELECT * FROM upwork_hire_rooms WHERE offer_id IS NOT NULL")}
+        skip_lookup = {o["offer_id"] for o in offers
+                       if o["offer_id"] not in held and _no_room_recently(conn, o["offer_id"], now)}
+
+    found: Dict[str, dict] = {}                      # offer_id -> its room card (new hires)
+    for o in offers:
+        if o["offer_id"] in held or o["offer_id"] in skip_lookup:
+            continue
+        card = find_offer_room(session, org, o["offer_id"], log)
+        if card:
+            found[o["offer_id"]] = card
+        else:
+            m["no_room"] += 1
+
+    tracked = [held[o["offer_id"]] for o in offers if o["offer_id"] in held]
+    need_back = min((r["last_activity_dt"] for r in tracked if r.get("last_activity_dt")), default=None)
+    cards, listed_back_to = fetch_room_cards(session, org, log, need_back_to=need_back) \
+        if (tracked or found) else ({}, None)
+
+    rooms, seen_rooms = [], set()            # (room_id, offer, list card or None, held row)
+    for o in offers:                         # newest offer first: a re-hire keeps one room
+        if o["offer_id"] in held:
+            r = held[o["offer_id"]]
+            if r["room_id"] not in seen_rooms:
+                rooms.append((r["room_id"], o, cards.get(r["room_id"]), r))
+                seen_rooms.add(r["room_id"])
+        elif o["offer_id"] in found:
+            c = found[o["offer_id"]]
+            if c["id"] not in seen_rooms:
+                rooms.append((c["id"], o, cards.get(c["id"]), None))
+                seen_rooms.add(c["id"])
+    m["rooms"] = len(rooms)
+
+    with db.connect(dbp) as conn:
+        for rid, o, card, prev in rooms:
+            if prev is None:
+                upsert_hire_room(conn, o, found[o["offer_id"]])
+                m["rooms_new"] += 1
+            elif card is not None:
+                upsert_hire_room(conn, o, dict(card, id=rid))
+        known = {rid: {r[0] for r in conn.execute(
+            "SELECT story_id FROM upwork_hire_messages WHERE room_id=?", (rid,))}
+            for rid, *_ in rooms}
+        state = {r["room_id"]: dict(r) for r in conn.execute("SELECT * FROM upwork_hire_rooms")}
+        for o in offers:
+            if o["offer_id"] not in held and o["offer_id"] not in found \
+                    and o["offer_id"] not in skip_lookup:
+                conn.execute(
+                    "INSERT INTO sync_cursors (name, value, updated_at) VALUES (?,?,datetime('now'))"
+                    " ON CONFLICT(name) DO UPDATE SET value=excluded.value,"
+                    " updated_at=excluded.updated_at",
+                    (NO_ROOM_CURSOR % o["offer_id"], now.isoformat()))
+
+    fetched: Dict[str, list] = {}
+    for rid, o, card, _prev in rooms:               # network OUTSIDE the transaction
+        if not moved(state.get(rid) or {}, cards.get(rid), listed_back_to):
+            continue
+        floor = None
+        if not known.get(rid) and o.get("hired_on"):
+            start = datetime.fromisoformat(o["hired_on"]).replace(tzinfo=timezone.utc)
+            floor = hc.norm_ts((start - timedelta(days=HIRE_LOOKBACK_DAYS)).isoformat())
+        fetched[rid] = fetch_stories(session, org, rid, log, known=known.get(rid) or set(),
+                                     floor=floor)
+    m["rooms_read"] = len(fetched)
+
+    with db.connect(dbp) as conn:
+        for rid, o, card, _prev in rooms:
+            nodes = fetched.get(rid)
+            if nodes is not None:
+                m["stories"]["read"] += len(nodes)
+                for node in nodes:
+                    row = hc.story_row(node, rid)
+                    if row is None:
+                        m["stories"]["skipped"] += 1
+                        continue
+                    m["stories"][upsert_story(conn, row)] += 1
+            refresh_room(conn, rid, cards.get(rid), read_now=nodes is not None)
+        for room in hc.load(conn, now=now):
+            if hc.waiting_on_him(hc.evidence(room, now=now)):
+                m["waiting_on_you"] += 1
+    return m
+
+
 # ── the screen question ──────────────────────────────────────────────────────
 
 def open_postings(conn) -> list:
@@ -322,14 +740,29 @@ def bid_range(conn, posting_id: str) -> Optional[dict]:
 
 # ── the pass ─────────────────────────────────────────────────────────────────
 
-def run(ctx, session_factory=None) -> dict:
+class _Counted:
+    """The session, counting every call by tool and action — "measure the
+    calls a run makes" is a metric of every run, not a one-off probe."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.counts: Dict[str, int] = {}
+
+    def call(self, tool, args):
+        key = f"{tool}.{(args or {}).get('action')}"
+        self.counts[key] = self.counts.get(key, 0) + 1
+        return self._inner.call(tool, args)
+
+
+def run(ctx, session_factory=None, now: Optional[datetime] = None) -> dict:
     from modules.upwork.feeds import mcp_client
     org = config.UPWORK_ORGS.get("client")
     if not org:
         raise RuntimeError("no client org in config.UPWORK_ORGS")
-    session = (session_factory or mcp_client.MCPSession)()
-    if hasattr(session, "initialize"):
-        session.initialize()
+    raw = (session_factory or mcp_client.MCPSession)()
+    if hasattr(raw, "initialize"):
+        raw.initialize()
+    session = _Counted(raw)
 
     postings = fetch_postings(session, org, ctx.log)
     metrics = {"postings": {"seen": len(postings), "inserted": 0, "updated": 0},
@@ -365,9 +798,29 @@ def run(ctx, session_factory=None) -> dict:
         for pid, rate in rates.items():
             store_rate(conn, pid, rate)
         metrics["rates_read"] = len(rates)
+
+    # the chats with the people he hired: a failure costs the chats, never
+    # the postings above (already written), and is filed, never swallowed
+    try:
+        metrics["chats"] = read_hire_chats(session, org, dbp, ctx.log, now=now)
+    except Exception as exc:                                     # noqa: BLE001
+        metrics["chats"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        ctx.log(f"hire chats not read: {metrics['chats']['error']}")
+        if hasattr(ctx, "anomaly"):
+            ctx.anomaly("hire_chats_failed", "warn", {
+                "error": metrics["chats"]["error"],
+                "note": "the chats with the people he hired were not read this run;"
+                        " Team and Work show the last read"})
+    metrics["calls"] = dict(sorted(session.counts.items()))
+    metrics["calls_total"] = sum(session.counts.values())
+    ch = metrics["chats"]
     ctx.log(f"hiring: {metrics['open']} open posting(s),"
             f" {metrics['applicants']['seen']} applicants read"
-            f" ({metrics['applicants']['inserted']} new), {metrics['rates_read']} rate read(s)")
+            f" ({metrics['applicants']['inserted']} new), {metrics['rates_read']} rate read(s);"
+            + (f" chats: {ch.get('hires')} hire(s), {ch.get('rooms_read')} room(s) read,"
+               f" {ch.get('stories', {}).get('inserted')} new stor(ies),"
+               f" {ch.get('waiting_on_you')} waiting on you" if "error" not in ch else " chats FAILED")
+            + f"; {metrics['calls_total']} MCP calls")
     return metrics
 
 

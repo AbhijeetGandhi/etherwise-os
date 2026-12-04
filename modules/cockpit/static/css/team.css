@@ -54,6 +54,29 @@ a.tm-step:hover { border-color: var(--success); }
 .tm-gate { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0 44px; font-size: var(--text-xs);
   color: var(--muted-foreground); line-height: 1.45; }
 .tm-gate .ico { flex: none; margin-top: 1px; }
+/* the Upwork chat with a hire: who owes the reply, the last message, what happened since */
+.tm-chat { margin: 10px 0 0 44px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
+.tm-chat.warn { background: var(--warning-soft); border-color: var(--warning-border); }
+.tm-chat.info { background: var(--info-soft); border-color: var(--info-border); }
+.tm-chat-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tm-chat-head > .ico { flex: none; color: var(--muted-foreground); }
+.tm-chat.warn .tm-chat-head > .ico { color: var(--warning); }
+.tm-chat.info .tm-chat-head > .ico { color: var(--info); }
+.tm-chat-name { font-weight: 650; color: var(--foreground); font-size: var(--text-sm); margin-bottom: 4px; }
+.tm-chat-turn { font-weight: 600; color: var(--foreground); }
+.tm-chat-open { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--info);
+  text-decoration: none; white-space: nowrap; }
+.tm-chat-open:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tm-chat-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.tm-chat-last { margin-top: 4px; color: var(--foreground); overflow-wrap: anywhere; }
+.tm-chat-last .tm-dim { font-size: inherit; }
+.tm-chat-ask { margin-top: 2px; color: var(--foreground); font-weight: 600; }
+.tm-chat-act { margin-top: 4px; color: var(--muted-foreground); }
+.tm-chat q, .tm-chat-ask q { font-style: normal; }
+.tm-also { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.tm-also-h { font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--muted-foreground); }
+.tm-also .tm-chat { margin-left: 0; }
 .tm-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .tm-legend .hm-chip { font-size: 11px; padding: 2px 8px; cursor: default; }
 .tm-legend + .tm-foot { border-top: 0; padding-top: 0; margin-top: 8px; }

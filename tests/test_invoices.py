@@ -674,6 +674,46 @@ class Ledger(Base):
         self.assertEqual(rep["ref_amount_mismatch"][0]["receipts"], ["w:half"])
         self.assertEqual(rep["matched"], [])
 
+    def test_an_open_invoice_paid_by_transfer_naming_its_number_closes(self):
+        # his rule, 5 Dec 2026: Adelye paid #085 by bank transfer with
+        # "reference INV-2627-085" — the Wise link never used, so it read open
+        self.invoice(NEW, state="open", amount=65000, no="INV-2627-085", issued="2026-11-09", client="client-a")
+        self.invoice(PREV, state="open", amount=65000, no="INV-2627-106", issued="2026-12-04", client="client-a")
+        self.receipt("w:085", "2026-12-04", 65000, "Received money from Client A Ltd with reference INV-2627-085")
+        rep = inv.close_paid_by_reference(self.conn, today="2026-12-05", now=NOW)
+        self.assertEqual([(c["id"], c["receipt"], c["paid_on"]) for c in rep["closed"]],
+                         [(inv.invoice_id(NEW), "w:085", "2026-12-04")])
+        r = self.row(inv.invoice_id(NEW))
+        self.assertEqual((r["state"], r["closed_reason"], r["closed_seen_on"], r["paid_txn_key"], r["paid_on"]),
+                         ("closed", "paid", "2026-12-05", "w:085", "2026-12-04"))
+        self.assertIn("paid by transfer", r["note"])
+        self.assertEqual(self.row(inv.invoice_id(PREV))["state"], "open")      # the same client's next one stays owed
+        self.assertEqual([i["id"] for i in inv.owed(self.conn, "2026-12-05")["invoices"]], [inv.invoice_id(PREV)])
+        self.assertNotIn(inv.invoice_id(NEW), [i for i, _ in inv.to_check(self.conn)])   # final: never re-read
+        rep = inv.apply_pages(self.conn, {inv.invoice_id(NEW): inv.parse_pay_page(open_page(amount="650"))},
+                              today="2026-12-06", now=NOW)                     # the unused link still reads open
+        self.assertEqual((rep["reopened"][0]["was"], self.row(inv.invoice_id(NEW))["state"]), ("paid", "closed"))
+        self.assertEqual(self.match()["matched"], [])                          # nothing left for the matcher
+
+    def test_paid_by_transfer_needs_the_number_the_amount_and_an_unused_later_receipt(self):
+        self.invoice(NEW, state="open", amount=100000, no="INV-2627-110", issued="2026-11-20", client="client-h")
+        self.invoice(PREV, state="open", amount=100000, no="INV-2627-111", issued="2026-11-20", client="client-h")
+        self.invoice(OLD, state="open", amount=100000, no="INV-2627-112", issued="2026-11-20", client="client-h")
+        self.invoice(FIX, state="open", amount=100000, no="INV-2627-113", issued="2026-11-20", client="client-h")
+        self.receipt("w:half", "2026-11-25", 50000, "Received money from Client H Holdings LLC with reference INV-2627-110")
+        self.receipt("w:early", "2026-11-10", 100000, "Received money from Client H Holdings LLC with reference INV-2627-111")
+        self.receipt("w:near", "2026-11-25", 100000, "Received money from Client H Holdings LLC with reference INV-2627-1120")
+        self.receipt("w:taken", "2026-11-26", 100000, "Received money from Client H Holdings LLC with reference INV-2627-113")
+        self.conn.execute("INSERT INTO invoices (id, provider, url, invoice_no, issued_on, amount_minor, currency,"
+                          " state, closed_reason, paid_txn_key, first_seen_at, updated_at)"
+                          " VALUES ('x', 'wise', 'u', 'INV-2627-099', '2026-11-01', 100000, 'USD', 'closed',"
+                          " 'paid', 'w:taken', 'x', 'x')")                     # a receipt pays ONE invoice
+        rep = inv.close_paid_by_reference(self.conn, today="2026-12-05", now=NOW)
+        self.assertEqual(rep["closed"], [])
+        self.assertEqual([(m["id"], m["receipts"]) for m in rep["amount_mismatch"]],
+                         [(inv.invoice_id(NEW), ["w:half"])])                  # named at another amount: reported
+        self.assertEqual({self.row(inv.invoice_id(x))["state"] for x in (NEW, PREV, OLD, FIX)}, {"open"})
+
     def test_paid_but_not_in_the_ledger_after_the_grace(self):
         self.invoice(NEW, amount=100000, closed_seen="2026-11-20")
         self.invoice(PREV, amount=100000, closed_seen="2026-12-02")

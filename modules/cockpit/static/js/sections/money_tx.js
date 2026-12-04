@@ -216,6 +216,13 @@ export function shownDesc(x) {
   if (x.b === "sweep" && /salar/i.test(d)) {
     return { d: "Auto-sweep from a fixed deposit to cover a salary payment", redacted: true };
   }
+  // 5 Dec 2026: 47 sweep lines carry a NEFT/IMPS/RTGS leg that names who was
+  // paid without saying "salary" — the amount then reads as that person's pay.
+  // Same rule as ⌘K (search.py _SWEEP_PAYMENT): the sweep is a move between his
+  // own accounts, so the payee's name adds nothing and is never shown.
+  if (x.b === "sweep" && /\b(?:NEFT|IMPS|RTGS)\b/i.test(d)) {
+    return { d: "Auto-sweep from a fixed deposit to cover a payment", redacted: true };
+  }
   return { d, redacted: false };
 }
 

@@ -6,7 +6,13 @@
 //
 //   Joining now      offers accepted on Upwork (his own posts) + the directory's
 //                    "Pending Start"; each step ticked only on evidence — hover
-//                    a step for what was seen, click a ticked one for the mail
+//                    a step for what was seen, click a ticked one for the mail.
+//                    Under each Upwork hire, THEIR CHAT (2026-12-05, his "are
+//                    you not checking the upwork chats"): the last message —
+//                    who, when, its first line — and who owes the reply (you, a
+//                    named teammate like Jay, them, or nobody). Message text is
+//                    untrusted participant content: it is only ever set as
+//                    text, and arrives as a snippet (no link, email or amount).
 //   Open job posts   Upwork's own counts; every count opens the applicants
 //   Hours per person Ops, by work day: 13 weeks (hover = by client, click =
 //                    the entries), this week, last week, 6 full weeks, what
@@ -87,11 +93,13 @@ function kpiStrip(d, ctx) {
   const wrap = el("div", "tm-kpis");
   const J = d.joining.people || [];
   const done = sum(J.map((p) => p.done)), total = sum(J.map((p) => p.total));
+  const waiting = (d.joining.chats || {}).waiting_on_you || 0;
   wrap.appendChild(kpi({
     label: "Joining now",
     value: fmt.num(J.length),
     sub: J.length
       ? `${done} of ${total} onboarding steps done · ${J.map((p) => first(p.name)).join(", ")}`
+        + (waiting ? ` · ${plural(waiting, "hire")} waiting on your reply` : "")
       : `a real zero — no offer accepted in the last ${d.rules.joining_days} days`,
     onClick: J.length ? () => drillSteps(J) : null,
   }));
@@ -145,16 +153,66 @@ function kpiStrip(d, ctx) {
 const STEP_TONE = { done: "good", open: "", you: "info", unknown: "none" };
 
 function stepChip(s) {
-  const tone = STEP_TONE[s.state] != null ? STEP_TONE[s.state] : "";
+  // "not sent" is a fact the chat settled (no NDA in it since the hire), not a pending step
+  const tone = s.state === "open" && s.note === "not sent" ? "warn" : (STEP_TONE[s.state] != null ? STEP_TONE[s.state] : "");
   const glyph = s.state === "done" ? icon("check", { size: 12 }) : s.state === "you" ? icon("user", { size: 12 }) : null;
-  const text = s.label + (s.state === "done" && s.at ? ` · ${DAY(s.at)}` : "") + (s.state === "you" ? " · yours" : "");
-  const why = [s.state === "open" ? "Not done yet." : null, s.evidence, s.connect].filter(Boolean).join(" ");
+  const text = s.label + (s.state === "done" && s.at ? ` · ${DAY(s.at)}` : "") + (s.state === "you" ? " · yours" : "")
+    + (s.state !== "done" && s.note ? ` · ${s.note}` : "");
+  const why = [s.state === "open" && !s.note ? "Not done yet." : null, s.evidence, s.connect].filter(Boolean).join(" ");
   if (s.link) {
-    // a ticked step opens the mail (or the Ops task) that ticked it
+    // a step opens what it was read from: the mail, the Ops task, or the Upwork chat
     return el("a", { class: `hm-chip tm-step ${tone}`, href: s.link, target: "_blank", rel: "noopener",
       attrs: { title: why + " — opens it" } }, [glyph, text]);
   }
   return el("span", { class: `hm-chip tm-step ${tone}`, attrs: { title: why, tabindex: "0" } }, [glyph, text]);
+}
+
+/* ── the Upwork chat with a hire ─────────────────────────────────────────────
+   Who owes the reply, the last message (who, when, its first line), and what
+   happened since the hire. Every string is TEXT — a message is untrusted
+   participant content and is never put into html. */
+function turnWords(c) {
+  const t = c.turn || {};
+  if (t.owes === "you") return `Waiting on you since ${DAY(t.since)}${t.days ? ` (${plural(t.days, "day")})` : ""}`;
+  if (t.owes === "teammate") return `Waiting on ${t.first || t.name} since ${DAY(t.since)} — not yours`;
+  if (t.owes === "them") return `Waiting on ${c.first} — ${t.why}`;
+  if (t.why === "no message yet") return "No message in the chat since the hire";
+  return `Nothing to answer — ${t.why}`;
+}
+
+function chatActivity(c) {
+  const S = c.since_hire || {};
+  const bits = [];
+  if (S.from) {
+    bits.push(`since the hire (${DAY(S.from)}): ${plural(S.theirs || 0, "message")}`
+      + (S.files_theirs ? ` and ${plural(S.files_theirs, "file")}` : "") + ` from ${c.first}, ${fmt.num(S.ours || 0)} from your side`);
+  }
+  if (c.jobs_invited) bits.push(`invited to ${plural(c.jobs_invited.n, "job")} on Upwork ${DAY(c.jobs_invited.day)}`);
+  bits.push(`chat read ${STAMP(c.read_at)}`);
+  return bits.join(" · ");
+}
+
+function chatBlock(c, opts = {}) {
+  const t = c.turn || {}, L = c.last;
+  const tone = { you: "warn", teammate: "info" }[t.owes] || "";
+  const who = L ? (L.who === "you" ? "You" : L.who) : null;
+  const ask = L && L.ask && !String(L.line || "").includes(String(L.ask).replace(/…$/, "")) ? L.ask : null;
+  return el("div", `tm-chat ${tone}${opts.compact ? " compact" : ""}`, [
+    opts.name ? el("div", "tm-chat-name", opts.name) : null,
+    el("div", "tm-chat-head", [
+      icon("message-square", { size: 13 }),
+      el("span", "tm-chat-turn", turnWords(c)),
+      el("a", { class: "tm-chat-open", href: c.room_url, target: "_blank", rel: "noopener",
+        attrs: { title: "Open this chat on upwork.com — nothing is sent from here" } },
+      ["Open the chat", icon("arrow-up-right", { size: 12 })]),
+    ]),
+    L ? el("div", "tm-chat-last", [
+      el("span", "tm-dim", `Last message · ${who}, ${DAY(L.day)}${L.at_ist ? " " + String(L.at_ist).slice(11, 16) : ""}: `),
+      el("q", null, L.line || ""),
+    ]) : null,
+    ask ? el("div", "tm-chat-ask", ["asks: ", el("q", null, ask)]) : null,
+    opts.compact ? null : el("div", "tm-chat-act", chatActivity(c)),
+  ]);
 }
 
 function joinBlock(p) {
@@ -179,26 +237,35 @@ function joinBlock(p) {
       el("i", { style: { width: pct + "%" } })),
     el("div", "tm-steps", p.steps.map(stepChip)),
     (p.gates || []).length ? el("div", "tm-gate", [icon("info", { size: 13 }), el("span", null, p.gates.join(" "))]) : null,
+    p.chat ? chatBlock(p.chat) : null,
   ]);
 }
 
 function joiningCard(d) {
-  const J = d.joining, ppl = J.people || [], at = J.airtable || {};
+  const J = d.joining, ppl = J.people || [], at = J.airtable || {}, C = J.chats || {};
   const blocks = ppl.length ? ppl.map(joinBlock)
     : [emptyState("Nobody is joining right now.", {
       detail: `No offer accepted on Upwork in the last ${d.rules.joining_days} days, and nobody at “Pending Start” in the directory who is not in Ops yet.` })];
   const atLine = at.read
     ? `Airtable HR › Onboarding Tasks (read ${STAMP(at.read_at)}): ${at.onboarding_rows ? plural(at.onboarding_rows, "row") : "no rows for anyone yet"} — rows there would replace the checklist for that person.`
     : `Airtable HR was not read (${at.error || "unknown error"}) — the checklist stands in.`;
+  // hired on his posts inside the chat window, no longer "joining": their chat still says who owes whom
+  const also = (J.also || []).length ? el("div", "tm-also", [
+    el("div", "tm-also-h", `Also hired on your posts in the last ${C.days || 120} days`),
+    ...J.also.map((c) => chatBlock(c, { compact: true, name: `${c.person}${c.role ? " · " + c.role : ""}${c.hired_on ? " · hired " + DAY(c.hired_on) : ""}` })),
+  ]) : null;
   return card("Joining now", `offers accepted in the last ${d.rules.joining_days} days`, [
     ...blocks,
+    also,
     el("div", "tm-legend", [
-      el("span", "hm-chip good tm-step", [icon("check", { size: 12 }), "done — click for the mail"]),
+      el("span", "hm-chip good tm-step", [icon("check", { size: 12 }), "done — click for the mail or the chat"]),
       el("span", "hm-chip tm-step", "not done yet"),
+      el("span", "hm-chip warn tm-step", "not sent — the chat says so"),
       el("span", "hm-chip info tm-step", [icon("user", { size: 12 }), "yours to decide"]),
     ]),
     el("div", "tm-foot", [
-      "Who: Upwork's “accepted your offer” mails and the directory's “Pending Start”. Steps: the People chat's checklist (HR/README.md), each ticked only from mail or Ops the cockpit already reads — hover a step for its evidence. ",
+      "Who: Upwork's “accepted your offer” mails, the Upwork chats with the people you hired, and the directory's “Pending Start”. Steps: the People chat's checklist (HR/README.md), each ticked only from mail, the Upwork chat or Ops — hover a step for its evidence. ",
+      C.rooms != null ? `Chats: ${d.rules.chats} ` : "",
       atLine,
     ]),
   ]);
@@ -207,7 +274,7 @@ function joiningCard(d) {
 function drillSteps(J) {
   const rows = [];
   J.forEach((p) => p.steps.forEach((s) => rows.push({ who: p.name, step: s.label, state: s.state, at: s.at,
-    why: s.evidence || s.connect || "", link: s.link })));
+    why: s.evidence || s.connect || "", link: s.link, note: s.note })));
   const WORD = { done: "done", open: "not done yet", you: "yours to decide", unknown: "no source" };
   openDrill({
     title: "Joining now — every onboarding step",
@@ -216,7 +283,8 @@ function drillSteps(J) {
     columns: [
       { key: "who", label: "Person" },
       { key: "step", label: "Step" },
-      { key: "state", label: "State", render: (r) => el("span", `hm-chip tm-step ${STEP_TONE[r.state] || ""}`, WORD[r.state] || r.state) },
+      { key: "state", label: "State", render: (r) => el("span", `hm-chip tm-step ${r.note === "not sent" && r.state === "open" ? "warn" : (STEP_TONE[r.state] || "")}`,
+        r.state !== "done" && r.note ? r.note : (WORD[r.state] || r.state)) },
       { key: "at", label: "When", render: (r) => el("span", "muted", r.at ? DAY(r.at) : r.state === "done" ? "date not known" : "not yet") },
       { key: "why", label: "Evidence", render: (r) => (r.link ? el("a", { href: r.link, target: "_blank", rel: "noopener" }, r.why) : el("span", "muted", r.why)) },
     ],

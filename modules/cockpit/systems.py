@@ -124,7 +124,7 @@ OTHER_FAMILY = {"id": "other", "name": "Not sorted yet", "reads": "—", "icon":
 # Cockpit pages a system feeds: section ids from js/app.js SECTIONS (the test
 # checks they exist), with an optional sub-view (#/<page>?view=<id>).
 PAGES = {"home": "Home", "work": "Work", "clients": "Clients", "pipeline": "Sales",
-         "money": "Money", "upwork": "Upwork", "linkedin": "LinkedIn",
+         "money": "Money", "team": "Team", "upwork": "Upwork", "linkedin": "LinkedIn",
          "reports": "Client reports", "knowledge": "Knowledge", "review": "Review"}
 VIEWS = {"money:owed": "Owed to you", "money:statements": "Statements",
          "money:tx": "Transactions", "upwork:inbox": "Inbox", "upwork:jobs": "Jobs",
@@ -315,9 +315,10 @@ CATALOGUE: Tuple[dict, ...] = (
     {"id": "upwork_hiring", "family": "upwork", "name": "Your own job posts (hiring)",
      "label": "io.etherwise.v3.upwork-hiring", "task": "upwork_hiring",
      "sources": ("upwork_hiring",),
-     "reads": "applicants on the jobs you posted",
-     "feeds": ("upwork",),
-     "why": "the applicants waiting on you; stale means a shortlist sits"},
+     "reads": "applicants on the jobs you posted, and the chats with the people you hired",
+     "feeds": ("upwork", "team", "work"),
+     "why": "the applicants waiting on you, and a hire waiting on your reply;"
+            " stale means a shortlist sits and Team shows an old chat"},
     {"id": "upwork_outcomes", "family": "upwork", "name": "Sunday outcome email",
      "label": "io.etherwise.v3.upwork-outcomes", "task": "upwork_outcomes",
      "sources": ("upwork_outcomes",),
@@ -547,6 +548,7 @@ _KIND_RULES: Tuple[Tuple[str, str, str], ...] = (
     ("pulse_failed", "check", "the heartbeat read failed"),
     ("messages_pass_failed", "check", "the messages pass failed"),
     ("inflight_failed", "check", "the money-in-flight read failed"),
+    ("hire_chats_failed", "check", "the chats with your hires were not read (the job posts did land)"),
     ("sweep_reconcile_mismatch", "check", "mail collected and mail filed do not add up"),
     ("ops_sync_folder_failed", "check", "a folder could not be read"),
     ("ops_sync_reconcile_mismatch", "check", "hours do not match Ops' own total"),

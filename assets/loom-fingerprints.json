@@ -66,48 +66,6 @@
       "source": "llm"
     },
     {
-      "client_id": "amanda-thomas",
-      "name": "Amanda Thomas",
-      "domain": "marketing operations and content workflow automation",
-      "stack": [
-        "Airtable",
-        "Make.com",
-        "Zapier",
-        "HubSpot",
-        "Salesforce",
-        "WordPress",
-        "Sprout Social",
-        "Zoom"
-      ],
-      "terms": [
-        "approval workflow",
-        "campaign nesting",
-        "webinar template",
-        "content catalog",
-        "blog production",
-        "resource library tags",
-        "tag governance",
-        "status pipeline"
-      ],
-      "people": [
-        "Natalie",
-        "Josh",
-        "Natasha",
-        "Dakota"
-      ],
-      "systems": [
-        "Airtable approval dashboard with grouped-by-owner view",
-        "campaign initialization automation",
-        "Airtable-to-WordPress publish button",
-        "webinar registrant Zoom-to-Airtable sync",
-        "custom interface layer with hierarchical grouping",
-        "multi-level parent-child campaign nesting",
-        "status pipeline standardization",
-        "Sprout Social approval cost avoidance via Airtable"
-      ],
-      "source": "llm"
-    },
-    {
       "client_id": "beglaubigt",
       "name": "Beglaubigt",
       "domain": "German notarisation / authority (Behoerde) document registration",
@@ -410,7 +368,7 @@
     {
       "client_id": "diskover-data",
       "name": "Diskover Data",
-      "domain": "B2B SaaS marketing operations and campaign automation",
+      "domain": "B2B SaaS marketing operations and campaign automation; marketing operations and content workflow automation",
       "stack": [
         "Airtable",
         "HubSpot",
@@ -419,7 +377,9 @@
         "Sprout Social",
         "Zoom",
         "Google Analytics",
-        "Slack"
+        "Slack",
+        "Make.com",
+        "Zapier"
       ],
       "terms": [
         "top-of-funnel analytics",
@@ -429,13 +389,24 @@
         "nested campaign architecture",
         "nurture sequences",
         "integrations campaigns",
-        "production items"
+        "production items",
+        "campaign nesting",
+        "webinar template",
+        "content catalog",
+        "blog production",
+        "resource library tags",
+        "tag governance",
+        "status pipeline"
       ],
       "people": [
         "Amanda Thomas",
         "Joshua Ichiriu",
         "Natasha Travis",
-        "Nathalie Sampson"
+        "Nathalie Sampson",
+        "Natalie",
+        "Josh",
+        "Natasha",
+        "Dakota"
       ],
       "systems": [
         "Weekly TOF update email report",
@@ -444,9 +415,20 @@
         "Zoom-Airtable webinar registration integration",
         "Customer Connect webinar template",
         "Approval dashboard with workflow status",
-        "Campaign nested structure with drag-and-drop"
+        "Campaign nested structure with drag-and-drop",
+        "Airtable approval dashboard with grouped-by-owner view",
+        "campaign initialization automation",
+        "Airtable-to-WordPress publish button",
+        "webinar registrant Zoom-to-Airtable sync",
+        "custom interface layer with hierarchical grouping",
+        "multi-level parent-child campaign nesting",
+        "status pipeline standardization",
+        "Sprout Social approval cost avoidance via Airtable"
       ],
-      "source": "llm"
+      "source": "llm",
+      "merged_from": [
+        "amanda-thomas (2026-12-05, his word: paid through her Upwork contract)"
+      ]
     },
     {
       "client_id": "endura",

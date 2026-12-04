@@ -45,20 +45,6 @@ clients:
       canonical: Alfredo Elias
     scope_notes: "SECA Texas — Upwork contract 40747534 (GHL Workflow + KPI Automation, ACTIVE)"
   -
-    id: amanda-thomas
-    name: Amanda Thomas
-    aliases:
-      - "Amanda Thomas, Amanda T"
-      - Amanda T
-    upwork_rooms:
-      - room_b77ee451e7fd56cbb3a898b15effe2bf
-    billing:
-      canonical: Amanda Thomas
-    scope_notes: "Upwork contract 44145310 (Airtable Configuration and Automation, HOURLY, ACTIVE from 2026-07-23). 41 messages, live. Not yet in the transaction ledger — the Upwork rail's newest row is 2026-06-03, so $0 here means NOT MEASURED, never no money."
-    emails:
-      - revmargroup.com
-      - room_b77ee451e7fd56cbb3a898b15effe2bf@email.upwork.com
-  -
     id: amine-hjiaj
     name: Amine Hjiaj
     billing:
@@ -276,17 +262,28 @@ clients:
   -
     id: diskover-data
     name: Diskover Data
+    # amanda-thomas merged in 2026-12-05 on his word ("yes"): Diskover Data is
+    # paid through Amanda Thomas's Upwork contract (she writes from
+    # amanda.thomas@diskoverdata.com) — one client, the company's name.
     aliases:
       - Discover Data
       - Diskover
+      - Amanda Thomas
+      - "Amanda Thomas, Amanda T"
+      - Amanda T
     fathom_names:
       - diskover
       - discover data
     clickup: Discover Data
+    upwork_rooms:
+      - room_b77ee451e7fd56cbb3a898b15effe2bf
     billing:
       canonical: Diskover Data
+    scope_notes: "Paid through Amanda Thomas's Upwork contract 44145310 (Airtable Configuration and Automation, HOURLY, ACTIVE from 2026-07-23); Ops folder Diskover Data. Was two registry clients until 2026-12-05 (amanda-thomas merged in, his word)."
     emails:
       - diskoverdata.com
+      - revmargroup.com
+      - room_b77ee451e7fd56cbb3a898b15effe2bf@email.upwork.com
   -
     id: dr-rajiv-siotia
     name: Dr Rajiv Siotia

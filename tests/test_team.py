@@ -449,7 +449,7 @@ class Joining(TeamCase):
     def test_an_upwork_hire_with_the_evidence_it_has(self):
         j = {p["upwork_name"] or p["name"]: p for p in self.team()["joining"]["people"]}
         h = j["Huzaifa S."]
-        self.assertEqual((h["name"], h["started"], h["kind"], h["total"]), ("Huzaifa Shaikh", "2026-12-03", "developer", 7))
+        self.assertEqual((h["name"], h["started"], h["kind"], h["total"]), ("Huzaifa Shaikh", "2026-12-03", "developer", 9))
         self.assertEqual(h["role"], "Claude Code Full-Stack Developer")
         st = {s["key"]: s for s in h["steps"]}
         self.assertEqual(st["offer"]["state"], "done")
@@ -458,6 +458,9 @@ class Joining(TeamCase):
         self.assertIn("signed by all parties", st["agreement"]["evidence"])
         self.assertEqual(st["nda"]["state"], "open")    # an NDA for SOMEONE ELSE ticks nothing
         self.assertEqual(st["seat"]["state"], "you")
+        # no chat read on this database: the chat steps say so, they do not guess
+        self.assertEqual((st["invites"]["state"], st["kickoff"]["state"]), ("unknown", "unknown"))
+        self.assertIsNone(h["chat"])
         self.assertEqual(h["done"], 2)
         self.assertTrue(h["gates"])
         self.assertNotIn("Randi S.", j)                 # accepted in September: not joining now
@@ -494,6 +497,90 @@ class Joining(TeamCase):
         self.assertFalse(a["read"])
         self.assertIn("offline", a["error"])
         self.assertTrue(any(p["upwork_name"] == "Huzaifa S." for p in out["joining"]["people"]))
+
+
+class HireChats(TeamCase):
+    """2026-12-05: "bro why do you need to ask kamran questions are you not
+    checking the upwork chats". With the chats read (tests/test_hire_chats.py's
+    wire-shaped org), the page answers what it used to ask: Kamran is working
+    and waits on a reply; the developers signed the contractor agreement; no
+    NDA was sent; Maulik's plan is Jay's to answer."""
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_hire_chats import seed_chats
+        seed_chats(self.path)
+        self.out = self.team()
+        self.j = {p["name"]: p for p in self.out["joining"]["people"]}
+
+    def steps(self, name):
+        return {s["key"]: s for s in self.j[name]["steps"]}
+
+    def test_the_chats_name_hires_no_mail_announced(self):
+        # the fixture mail has Huzaifa's offer only; Kamran and Maulik come from their chats
+        self.assertIn("Kamran Mumtaz", self.j)
+        self.assertIn("Maulik Joshi", self.j)
+        k, m = self.j["Kamran Mumtaz"], self.j["Maulik Joshi"]
+        self.assertEqual((k["kind"], k["started"], k["total"]), ("upwork", "2026-11-16", 5))
+        self.assertEqual((m["kind"], m["role"], m["total"]), ("developer", "Claude Code Full-Stack Developer", 9))
+        self.assertEqual(self.out["joining"]["also"], [])
+
+    def test_kamran_is_working_and_waits_on_you(self):
+        c = self.j["Kamran Mumtaz"]["chat"]
+        self.assertEqual((c["turn"]["owes"], c["turn"]["since"], c["turn"]["card"]), ("you", "2026-12-01", True))
+        self.assertEqual((c["last"]["who"], c["last"]["day"]), ("Kamran", "2026-12-01"))
+        self.assertTrue(c["last"]["line"].startswith("Hi Abhijeet, thanks for these."))
+        self.assertEqual(c["last"]["ask"], "Which do you prefer?")
+        self.assertEqual((c["since_hire"]["theirs"], c["since_hire"]["files_theirs"]), (5, 2))
+        self.assertTrue(c["room_url"].endswith("/ab/messages/rooms/room_aa38c0757b73200b94207ba6c8825d6b"))
+        st = self.steps("Kamran Mumtaz")
+        self.assertEqual((st["offer"]["state"], st["offer"]["at"]), ("done", "2026-11-16"))
+        self.assertEqual((st["invites"]["state"], st["kickoff"]["state"]), ("done", "done"))
+        self.assertEqual((st["agreement"]["note"], st["nda"]["note"]), ("not sent", "not sent"))
+        self.assertEqual(self.out["joining"]["chats"]["waiting_on_you"], 1)
+
+    def test_maulik_signed_in_the_chat_and_his_plan_is_jays(self):
+        c = self.j["Maulik Joshi"]["chat"]
+        self.assertEqual((c["turn"]["owes"], c["turn"]["first"], c["turn"]["card"]), ("teammate", "Jay", False))
+        st = self.steps("Maulik Joshi")
+        self.assertEqual(st["agreement"]["state"], "done")          # no eSignatures mail in this fixture
+        self.assertIn("Done and signed a Agreement", st["agreement"]["evidence"])
+        self.assertTrue(st["agreement"]["link"].endswith("room_6e978b9f50b5d7783c74e3c59c32d277"))
+        self.assertEqual(st["nda"]["note"], "not sent")
+        self.assertIn("job post promised one", st["nda"]["evidence"])
+        self.assertEqual((st["invites"]["state"], st["invites"]["note"]), ("open", "email given 3 Dec"))
+        self.assertEqual((st["kickoff"]["state"], st["kickoff"]["at"]), ("done", "2026-12-04"))
+        self.assertIn("Jay, 4 Dec", st["kickoff"]["evidence"])
+        self.assertEqual(c["jobs_invited"]["n"], 3)
+
+    def test_huzaifas_thanks_needs_nothing_and_the_mail_and_chat_agree(self):
+        c = self.j["Huzaifa Shaikh"]["chat"]
+        self.assertEqual(c["turn"]["owes"], "nobody")
+        st = self.steps("Huzaifa Shaikh")
+        self.assertEqual(st["agreement"]["state"], "done")
+        self.assertIn("signed by all parties", st["agreement"]["evidence"])   # the mail is kept
+        self.assertIn("done thanks", st["agreement"]["evidence"])             # and the chat added
+        self.assertEqual(st["nda"]["note"], "not sent")
+        self.assertEqual(st["kickoff"]["state"], "open")
+
+    def test_no_pay_contact_link_or_file_from_a_chat_reaches_the_page(self):
+        blob = json.dumps(self.out)
+        for leak in ("$400", "$250", "$10", "kam.work@", "maulik.dev@", "huzaifa.dev@", "X-Amz",
+                     "amazonaws", "nola-dev.env", "Eitherwise _", "sick", "untrusted_participant_content",
+                     "OFFER-TERMS"):
+            self.assertNotIn(leak, blob, leak)
+        Privacy._assert_clean(self, self.out)
+
+    def test_an_older_hire_still_shows_who_owes_whom(self):
+        with mock.patch.object(T, "JOINING_DAYS", 10):
+            out = self.team()
+        also = {c["person"]: c for c in out["joining"]["also"]}
+        self.assertEqual(set(also), {"Kamran Mumtaz"})
+        self.assertEqual(also["Kamran Mumtaz"]["turn"]["owes"], "you")
+
+    def test_the_hires_on_a_post_include_the_chats(self):
+        post = self.out["posts"]["open"][0]
+        self.assertIn("Maulik J.", [h["name"] for h in post["hires"]])
 
 
 class JobPosts(TeamCase):

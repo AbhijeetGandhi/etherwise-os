@@ -1228,6 +1228,57 @@ def match_payments(conn, *, who: Optional[Callable] = None, pct: str = None,
     return rep
 
 
+def close_paid_by_reference(conn, *, today: str, pct: str = None, apply: bool = True,
+                            now: datetime = None) -> dict:
+    """An OPEN invoice is PAID when a receipt names its invoice number at the
+    same amount (within `pct`%, the matcher's own tolerance) — his rule, 5 Dec
+    2026 ("yes"). Why: Adelye paid #085 by bank transfer on 4 Dec with
+    "reference INV-2627-085"; the Wise pay link was never used, so its page
+    still read "open" and Owed to you counted the invoice 19 days late.
+
+    Closed as 'paid' — every reader of "paid" (Owed, Home's Done, Clients)
+    sees it the same way — with the receipt as `paid_txn_key` and a note
+    saying how. A close with a reason is final: `to_check` never reads that
+    link again, so the unused, still-"open" link cannot reopen it. A receipt
+    that names the number at a DIFFERENT amount closes nothing and is
+    reported; a receipt dated before the invoice, or already claimed by
+    another invoice, is never used (a receipt pays ONE invoice)."""
+    pct = MATCH_TOLERANCE_PCT if pct is None else pct
+    rep = {"closed": [], "amount_mismatch": []}
+    todo = [dict(r) for r in conn.execute(
+        "SELECT * FROM invoices WHERE state=? AND invoice_no IS NOT NULL AND amount_minor IS NOT NULL"
+        " AND paid_txn_key IS NULL ORDER BY issued_on, id", (OPEN,))]
+    if not todo:
+        return rep
+    used = {r[0] for r in conn.execute("SELECT paid_txn_key FROM invoices WHERE paid_txn_key IS NOT NULL")}
+    pool_all = receipts(conn, min(_floor(i) for i in todo))
+    ts = _utc(now)
+    for inv in todo:
+        ccy = (inv["currency"] or "USD").upper()
+        rx = _ref(inv["invoice_no"])
+        named = [r for r in pool_all if r["canonical_key"] not in used and r["d"] >= _floor(inv)
+                 and rx.search(r["description"] or "")]
+        hit = next((r for r in named if _amount_in(r, ccy) is not None
+                    and _close_enough(_amount_in(r, ccy), inv["amount_minor"], pct)), None)
+        if hit is None:
+            if named:
+                rep["amount_mismatch"].append({"id": inv["id"], "invoice_no": inv["invoice_no"],
+                                               "amount_minor": inv["amount_minor"],
+                                               "receipts": [r["canonical_key"] for r in named]})
+            continue
+        used.add(hit["canonical_key"])
+        rep["closed"].append({"id": inv["id"], "invoice_no": inv["invoice_no"], "client_id": inv["client_id"],
+                              "receipt": hit["canonical_key"], "paid_on": hit["d"],
+                              "amount_minor": inv["amount_minor"], "received_minor": _amount_in(hit, ccy)})
+        if apply:
+            note = _notes(inv["note"], f"paid by transfer: the receipt of {hit['d']} names {inv['invoice_no']};"
+                                       " the Wise link was never used, so its page still reads open")
+            conn.execute("UPDATE invoices SET state=?, closed_reason='paid', closed_seen_on=?, paid_txn_key=?,"
+                         " paid_on=?, note=?, updated_at=? WHERE id=? AND state=? AND paid_txn_key IS NULL",
+                         (CLOSED, today, hit["canonical_key"], hit["d"], note, ts, inv["id"], OPEN))
+    return rep
+
+
 def paid_not_in_ledger(unmatched: list, *, today: str, grace_days: int = None) -> list:
     """Invoices Wise says were PAID, with a known amount, that no receipt has
     been found for `grace_days` after the close was first seen: revenue the
@@ -1262,6 +1313,9 @@ def run(conn, mails: list, *, reg, today: str, now: datetime = None, fetch=None,
         d = derive(conn, iid, reg=reg)              # Wise's facts can move the client / issue date
         if d:
             upsert(conn, iid, d, now=now)
+    # an open invoice the client paid by transfer, naming its number (his rule,
+    # 5 Dec 2026) — before the matcher, which only pairs closes Wise reported
+    rep["paid_by_reference"] = close_paid_by_reference(conn, today=today, now=now)
     rep["match"] = match_payments(conn, who=who, now=now)
     rep["paid_not_in_ledger"] = paid_not_in_ledger(rep["match"]["unmatched"], today=today)
     conn.commit()

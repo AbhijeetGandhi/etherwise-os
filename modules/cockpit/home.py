@@ -28,7 +28,7 @@ from __future__ import annotations
 import statistics
 from calendar import monthrange
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -723,6 +723,42 @@ def _automation_card(db_path, today: date) -> List[dict]:
              "done_means": "each one is fixed or switched off in Ops"}]
 
 
+def _hire_cards(conn, now: datetime) -> List[dict]:
+    """A person he hired is waiting on him in the Upwork chat (2026-12-05: "are
+    you not checking the upwork chats"). The rule is hire_chats.waiting_on_him
+    — the hire wrote last, it asks or needs something, it is addressed to him
+    or to nobody (a message to Jay is Jay's and shows on Team only), and it
+    has waited WAIT_HOURS — the same reader Team uses. Keyed on the room AND
+    the story, so a newer message is a new card; his answer in the chat clears
+    it on the next read of the hiring rail."""
+    from modules.cockpit.data import ROOM_URL
+    from modules.upwork import hire_chats as hc
+    out = []
+    try:
+        rooms = hc.load(conn, now=now)
+    except Exception:                       # a chat table problem costs these cards, never the board
+        return []
+    for room in rooms:
+        ev = hc.evidence(room, now=now)
+        if not hc.waiting_on_him(ev):
+            continue
+        last = ev["last"]
+        d = _d(last.get("day"))
+        when = f"{d.day} {d.strftime('%b')}" if d else "a while"
+        # the question first — a card shows three lines, and the ask is the point
+        why = last.get("line") or ""
+        if last.get("ask"):
+            why = f"Asks: “{last['ask']}” — {why}" if why else f"Asks: “{last['ask']}”"
+        out.append({"key": f"hire:{room['room_id']}:{last['story_id']}", "type": "hire", "area": "team",
+                    "title": f"{ev['first']} is waiting on you since {when}",
+                    "why": why, "client": None, "who": ev["person"], "source": "Upwork chat",
+                    "day": last.get("day"), "url": ROOM_URL.format(tid=room["room_id"]),
+                    "default_lane": "triage", "since": last.get("day"),
+                    "done_means": "you answer in the Upwork chat — the card clears on the hiring"
+                                  " rail's next read (daily 07:05 IST, or Run on Systems)"})
+    return out
+
+
 def _engine_cards(conn) -> List[dict]:
     """The card engine's own open nudges, except promise cards (the call cards
     above replace them)."""
@@ -740,16 +776,23 @@ def _engine_cards(conn) -> List[dict]:
     return out
 
 
-def work(db_path: Optional[Path] = None, today: Optional[str] = None) -> dict:
+def work(db_path: Optional[Path] = None, today: Optional[str] = None, *,
+         _now: Optional[datetime] = None) -> dict:
     """GET /api/work — the board. The system decides what each card is; the
     lane is his (work_lanes), defaulting by type. Later cards whose day has
-    come go back to Triage by themselves."""
+    come go back to Triage by themselves. `_now` is a test clock (a leading
+    underscore: no URL can set it)."""
     t = _today(today)
+    # "waiting 12 hours" needs a clock, not a day: the real one on the real
+    # today, noon IST on any other day asked for
+    real = datetime.now(config.TZ)
+    now = _now or (real if t == real.date() else
+                   datetime.combine(t, time(12), config.TZ)).astimezone(timezone.utc)
     conn = _ro(db_path)
     try:
         lanes = _lanes(conn)
         cards = (_call_cards(conn, t) + _invoice_cards(conn, t) + _transit_cards(conn)
-                 + _engine_cards(conn))
+                 + _engine_cards(conn) + _hire_cards(conn, now))
     finally:
         conn.close()
     cards += _automation_card(db_path, t)
@@ -766,9 +809,11 @@ def work(db_path: Optional[Path] = None, today: Optional[str] = None) -> dict:
         cols[lane].append(c)
     week_start = _monday(t).isoformat()
     done = _done_log(db_path, week_start, lanes)
+    # first in a lane: money late, automations stuck, a person waiting on him
+    first = ("invoice", "automations", "hire")
     for k in cols:
-        cols[k].sort(key=lambda c: (c["type"] not in ("invoice", "automations"), -(int((c.get("day") or "0000-00-00").replace("-", "")))))
-    needs = cols["week"][:WEEK_WIP] + [c for c in cols["triage"] if c["type"] in ("invoice", "automations")]
+        cols[k].sort(key=lambda c: (c["type"] not in first, -(int((c.get("day") or "0000-00-00").replace("-", "")))))
+    needs = cols["week"][:WEEK_WIP] + [c for c in cols["triage"] if c["type"] in first]
     needs += [c for c in cols["triage"] if c not in needs]
     return {
         "as_of": t.isoformat(), "wip": WEEK_WIP,
@@ -853,7 +898,7 @@ def work_move(db_path: Optional[Path], body: dict) -> dict:
                     conn.execute("UPDATE commitments SET state='dropped', review_state='dropped_by_you',"
                                  " updated_at=? WHERE id=?", (stamp, i))
             touched = len(ids)
-    if lane in ("done", "dropped") and not key.split(":")[0] in ("call", "invoice", "transit", "automations"):
+    if lane in ("done", "dropped") and not key.split(":")[0] in ("call", "invoice", "transit", "automations", "hire"):
         try:
             from modules.cockpit import actions
             actions.cos_nudge(db_path, {"dedup_key": key, "action": "done" if lane == "done" else "dismiss"})

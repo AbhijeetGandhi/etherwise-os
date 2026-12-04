@@ -12,17 +12,27 @@ WHERE EACH PART COMES FROM — nothing on the page is typed in by hand:
   * joining now   WHO: Upwork's own "<name> accepted your offer" mails that the
                   mail sweep already holds (`events`), the last JOINING_DAYS
                   days, matched to the applicant row on his own posting (that is
-                  the role); plus anyone Payroll/employees.json has at "Pending
+                  the role); plus a hire the Upwork CHATS show that no mail
+                  announced; plus anyone Payroll/employees.json has at "Pending
                   Start" who is not in Ops yet; plus an Airtable HR candidate at
                   Offered/Accepted from the same window.
                   STEPS: Airtable HR › Onboarding Tasks when it holds rows for
                   the person (the pipeline of record, HR/README.md); otherwise
                   the People chat's checklist (HR/README.md inbox 2 and 4, 3 Dec),
                   each step ticked ONLY on evidence the cockpit can see —
-                  eSignatures' own "… is signed by all parties" mail, an
+                  eSignatures' own "… is signed by all parties" mail, the
+                  Upwork chat with the hire (the offer accepted, "done" after
+                  our agreement message, tool invites, the first project), an
                   @etherwise.io address, an Ops task or time entry under the
                   name. A step with no source says so and what would connect it.
                   Nothing is ticked on a guess.
+  * the chats     upwork_hire_rooms / upwork_hire_messages (the hiring rail,
+                  2026-12-05: "bro why do you need to ask kamran questions are
+                  you not checking the upwork chats"). What a chat MEANS is
+                  modules/upwork/hire_chats.evidence() — the Work board reads
+                  the same function, so "waiting on you" is one rule. The page
+                  gets snippet()s only: no link, email, amount or long number
+                  from a message ever reaches it.
   * job posts     upwork_job_postings + upwork_applicants (his CLIENT org; job
                   upwork_hiring). The counts are Upwork's own; the drill is the
                   applicant rows the cockpit holds. A business/hiring doc is
@@ -61,6 +71,7 @@ from typing import Dict, List, Optional
 
 from core import config
 from core.airtable_client import AirtableClient
+from modules.upwork import hire_chats as hc
 
 UTC = timezone.utc
 
@@ -94,11 +105,15 @@ STAGE_ORDER = ("Pre-Joining", "Day 1", "Week 1", "Month 1", "Month 3", "Confirme
 # _step() that may tick it.
 STEPS_UPWORK = (("offer", "Offer accepted on Upwork"),
                 ("agreement", "Contractor agreement signed"),
-                ("nda", "NDA signed"))
-STEPS_DEVELOPER = STEPS_UPWORK + (("email", "Company email"),
-                                  ("ops_task", "First task in Ops"),
-                                  ("ops_hours", "Logging hours in Ops"),
-                                  ("seat", "Claude Code seat"))
+                ("nda", "NDA signed"),
+                ("invites", "Tool invites"),
+                ("kickoff", "First project kicked off"))
+STEPS_DEVELOPER = STEPS_UPWORK[:4] + (("email", "Company email"),) + STEPS_UPWORK[4:] + (
+    ("ops_task", "First task in Ops"),
+    ("ops_hours", "Logging hours in Ops"),
+    ("seat", "Claude Code seat"))
+NO_CHAT = ("No Upwork chat is read for this person — the hiring rail reads the chats of"
+           f" people hired on your own posts in the last {hc.HIRE_DAYS} days.")
 STEPS_PAYROLL = (("offer_letter", "Offer letter signed"),
                  ("agreement", "Contractor agreement signed"),
                  ("nda", "NDA signed"),
@@ -169,6 +184,12 @@ def _ist_day(dt: Optional[datetime]) -> Optional[str]:
 
 def _ist_stamp(dt: Optional[datetime]) -> Optional[str]:
     return dt.astimezone(config.TZ).strftime("%Y-%m-%d %H:%M") if dt else None
+
+
+def _dm(day: Optional[str]) -> str:
+    """'2026-12-03' -> '3 Dec' (evidence sentences are read, not parsed)."""
+    d = _d(day)
+    return f"{d.day} {d.strftime('%b')}" if d else "?"
 
 
 def _h(ms) -> float:
@@ -244,7 +265,12 @@ def rules() -> dict:
             "open": "Ops tasks not done, by assignee; overdue = past its due date",
             "payroll": "the Money tab's payroll rows, summed per month (its month key)"
                        " — monthly totals only; individual pay stays in Payroll",
-            "checklist": CHECKLIST_SOURCE}
+            "checklist": CHECKLIST_SOURCE,
+            "chats": f"the Upwork chats with the people hired on your own posts in the last"
+                     f" {hc.HIRE_DAYS} days, read daily by the hiring rail. A reply is owed by you when"
+                     " the hire wrote last, it asks or needs something (a thank-you or an “I'll update"
+                     " you” does not), and it is addressed to you or to nobody — a message to Jay is"
+                     f" Jay's. After {hc.WAIT_HOURS} h it is a card on Work."}
 
 
 # ── the directory (Payroll/employees.json — only DIRECTORY_KEYS) ──────────────
@@ -495,17 +521,24 @@ def _step(key: str, label: str, who: dict, ev: dict, ops_users: Dict[str, dict],
     names = [n for n in (who.get("name"), who.get("upwork_name")) if n]
     since = who["since_dt"] - timedelta(days=30)          # paperwork can precede the offer
     fresh = who["since_dt"] - timedelta(days=7)           # an account is made after it
+    ch = who.get("chat")                                  # hire_chats.evidence() + room_url
     out = {"key": key, "label": label, "state": "open", "at": None, "evidence": None,
-           "link": None, "connect": None}
+           "link": None, "connect": None, "note": None}
 
     def done(at: datetime, evidence: str, link=None):
         out.update(state="done", at=_ist_day(at), evidence=evidence, link=link)
         return out
 
+    def said(e: dict) -> str:
+        return f"{e['who']}, {_dm(e['day'])}: “{e['text']}”"
+
     if key == "offer":
-        if who.get("offer"):
-            o = who["offer"]
-            return done(o["at"], f"Upwork: “{o['subject']}”", o.get("link"))
+        o, co = who.get("offer"), (ch or {}).get("offer")
+        if o or co:
+            bits = ([f"Upwork: “{o['subject']}”"] if o else []) \
+                + ([f"the Upwork chat, {_dm(co['day'])}: “{co['text']}”"] if co else [])
+            at = min(x for x in ((o or {}).get("at"), _utc((co or {}).get("at"))) if x)
+            return done(at, " · ".join(bits), (o or {}).get("link") or (ch or {}).get("room_url"))
         out.update(state="unknown", connect="Not an Upwork hire — no Upwork offer to accept.")
         return out
     if key in ("agreement", "nda", "offer_letter"):
@@ -513,10 +546,58 @@ def _step(key: str, label: str, who: dict, ev: dict, ops_users: Dict[str, dict],
                "offer_letter": r"offer letter"}[key]
         hits = sorted((e for e in ev["esig"] if re.search(pat, e["doc"], re.I) and e["at"] >= since
                        and any(_same_person(e["name"], n) for n in names)), key=lambda e: e["at"])
+        part = (ch or {}).get(key) if key in ("agreement", "nda") else None
+        sent, conf = (part or {}).get("sent"), (part or {}).get("confirmed")
+        chat_bits = ([f"sent in the Upwork chat by {said(sent)}"] if sent else []) \
+            + ([f"confirmed by {said(conf)}"] if conf else [])
         if hits:
             e = hits[0]
-            return done(e["at"], f"eSignatures: “{e['subject']}”", e.get("link"))
+            return done(e["at"], " · ".join([f"eSignatures: “{e['subject']}”"] + chat_bits), e.get("link"))
+        if conf:
+            return done(_utc(conf["at"]), "The Upwork chat: " + " · ".join(chat_bits), ch["room_url"])
+        what = {"agreement": "contractor agreement", "nda": "NDA", "offer_letter": "offer letter"}[key]
+        if sent:
+            out.update(note=f"sent {_dm(sent['day'])}", link=ch["room_url"],
+                       evidence=f"Sent in the Upwork chat by {said(sent)} — no reply yet that it is"
+                                " signed, and no eSignatures “signed by all parties” mail.")
+            return out
+        if ch and part is not None:
+            promised = (" The job post promised one (“You'll sign an NDA and our contractor agreement”)."
+                        if key == "nda" and part.get("mentioned_before_hire") else "")
+            out.update(note="not sent", link=ch["room_url"],
+                       evidence=f"Not sent: no {what} in the Upwork chat since the hire (read to"
+                                f" {_dm(_ist_day(_utc(ch.get('read_through'))))}), and no eSignatures"
+                                f" mail for this name.{promised}")
+            return out
         out["evidence"] = "No eSignatures “signed by all parties” mail for this name yet."
+        return out
+    if key in ("invites", "kickoff"):
+        if not ch:
+            out.update(state="unknown", connect=NO_CHAT)
+            return out
+        out["link"] = ch["room_url"]
+        if key == "kickoff":
+            k = ch.get("kickoff")
+            if k:
+                return done(_utc(k["at"]), f"The Upwork chat — {said(k)}", ch["room_url"])
+            out["evidence"] = "Nothing in the Upwork chat kicks off a project yet."
+            return out
+        inv = ch.get("invites") or {}
+        g, e, a = inv.get("granted"), inv.get("email_given"), inv.get("asked")
+        if g:
+            return done(_utc(g["at"]), f"The Upwork chat — {said(g)}", ch["room_url"])
+        if e:
+            out.update(note=f"email given {_dm(e['day'])}",
+                       evidence=(f"You asked for their email for the tool invites on {_dm(a['day'])};" if a else "")
+                       + f" {ch['first']} sent it on {_dm(e['day'])}. No message in the chat says the"
+                         " invites went out yet.")
+            out["evidence"] = out["evidence"].strip()
+            return out
+        if a:
+            out.update(note=f"email asked {_dm(a['day'])}",
+                       evidence=f"Asked in the Upwork chat — {said(a)}; no address in the chat yet.")
+            return out
+        out["evidence"] = "No tool invite or email exchange in the Upwork chat since the hire."
         return out
     if key == "email":
         first = (_tokens(names[0]) or [""])[0]
@@ -586,8 +667,67 @@ def _airtable_steps(rows: List[dict]) -> List[dict]:
     return out
 
 
+def _chats(conn, now: datetime) -> List[dict]:
+    """The hire chats the hiring rail holds — what each says
+    (hire_chats.evidence, the Work board's own reader) plus the link to the
+    room on upwork.com (data.ROOM_URL, the one spelling)."""
+    from modules.cockpit import data
+    try:
+        rooms = hc.load(conn, now=now)
+    except Exception:                       # noqa: BLE001 — a chat table problem costs the chats, not the page
+        return []
+    out = []
+    for room in rooms:
+        e = hc.evidence(room, now=now)
+        e["room_url"] = data.ROOM_URL.format(tid=room["room_id"])
+        out.append(e)
+    return out
+
+
+def _chat_for(chats: List[dict], name: str, at: Optional[datetime]) -> Optional[dict]:
+    """The chat an "accepted your offer" mail belongs to: the same person
+    (Upwork's short name or the room's full one), hired within 3 days of it."""
+    best = None
+    for c in chats:
+        if not (_same_person(name, c.get("upwork_name")) or _same_person(name, c.get("person"))):
+            continue
+        h = _utc(c.get("hired_at")) or _utc(c.get("hired_on"))
+        if at and h and abs((h - at).total_seconds()) > 3 * 86400:
+            continue
+        gap = abs((h - at).total_seconds()) if (h and at) else 9e9
+        if best is None or gap < best[0]:
+            best = (gap, c)
+    return best[1] if best else None
+
+
+def chat_view(c: dict, now: datetime) -> dict:
+    """What the page draws of one chat — snippets only (hire_chats.snippet():
+    no link, email, amount or long number from a message reaches it)."""
+    t, last, s = c.get("turn") or {}, c.get("last"), c.get("since_hire") or {}
+    since = _utc(t.get("since"))
+    return {"room_url": c["room_url"], "person": c["person"], "first": c["first"],
+            "topic": c.get("topic"), "role": _short_role(c.get("topic")),
+            "hired_on": _ist_day(_utc(c.get("hired_at"))) or c.get("hired_on"),
+            "read_at": _ist_stamp(_utc(c.get("last_read_at"))),
+            "read_through": _ist_day(_utc(c.get("read_through"))),
+            "last": ({k: last.get(k) for k in ("who", "side", "at_ist", "day", "line", "ask", "files")}
+                     if last else None),
+            "turn": {"owes": t.get("owes"), "name": t.get("name"),
+                     "first": (t.get("name") or "").split()[0] if t.get("name") else None,
+                     "why": t.get("why"), "since": _ist_day(since),
+                     "days": (now - since).days if since else None,
+                     "card": hc.waiting_on_him(c)},
+            "since_hire": {"from": _ist_day(_utc(s.get("from"))), "theirs": s.get("theirs"),
+                           "ours": s.get("ours"), "files_theirs": s.get("files_theirs"),
+                           "last_theirs": _ist_day(_utc(s.get("last_theirs")))},
+            "jobs_invited": ({"n": c["jobs_invited"]["n"], "day": c["jobs_invited"]["day"]}
+                             if c.get("jobs_invited") else None)}
+
+
 def _joining(conn, t: date, now: datetime, directory: dict, at_hr: dict,
-             ops_users: Dict[str, dict], tasks: List[dict], people: List[dict], ev: dict) -> dict:
+             ops_users: Dict[str, dict], tasks: List[dict], people: List[dict], ev: dict,
+             chats: Optional[List[dict]] = None) -> dict:
+    chats = chats or []
     cut = now - timedelta(days=JOINING_DAYS)
     team_names = set()
     for p in people:
@@ -596,6 +736,7 @@ def _joining(conn, t: date, now: datetime, directory: dict, at_hr: dict,
             if p.get("email"):
                 team_names.add(p["email"])
     joiners: List[dict] = []
+    used = set()                                         # chats already attached to someone
 
     # 1. Upwork offers accepted in the window (one per name, the newest)
     latest: Dict[str, dict] = {}
@@ -604,15 +745,32 @@ def _joining(conn, t: date, now: datetime, directory: dict, at_hr: dict,
         if o["at"] >= cut and (k not in latest or o["at"] > latest[k]["at"]):
             latest[k] = o
     for o in sorted(latest.values(), key=lambda x: x["at"], reverse=True):
+        chat = _chat_for([c for c in chats if c["room_id"] not in used], o["name"], o["at"])
+        if chat:
+            used.add(chat["room_id"])
         app = _applicant_for(conn, o["name"])
         full = next((e["name"] for e in sorted(ev["esig"], key=lambda e: e["at"])
                      if _same_person(e["name"], o["name"]) and e["at"] >= o["at"] - timedelta(days=30)), None)
-        role_full = (app or {}).get("title")
-        joiners.append({"key": "upwork:" + o["name"], "name": full or o["name"], "upwork_name": o["name"],
-                        "source": "upwork", "posting_id": (app or {}).get("job_posting_id"),
+        role_full = (app or {}).get("title") or (chat or {}).get("topic")
+        joiners.append({"key": "upwork:" + o["name"], "name": full or (chat or {}).get("person") or o["name"],
+                        "upwork_name": o["name"], "source": "upwork",
+                        "posting_id": (app or {}).get("job_posting_id") or (chat or {}).get("job_posting_id"),
                         "role": _short_role(role_full), "role_full": role_full,
-                        "started": _ist_day(o["at"]), "since_dt": o["at"], "offer": o,
+                        "started": _ist_day(o["at"]), "since_dt": o["at"], "offer": o, "chat": chat,
                         "kind": "developer" if role_full and DEV_ROLE.search(role_full) else "upwork"})
+
+    # 1b. a hire the chats show that no mail announced (the mail sweep can miss one)
+    for c in chats:
+        at = _utc(c.get("hired_at")) or _utc(c.get("hired_on"))
+        if c["room_id"] in used or not at or at < cut:
+            continue
+        used.add(c["room_id"])
+        nm = c.get("upwork_name") or c["person"]
+        joiners.append({"key": "upwork:" + nm, "name": c["person"], "upwork_name": c.get("upwork_name"),
+                        "source": "upwork", "posting_id": c.get("job_posting_id"),
+                        "role": _short_role(c.get("topic")), "role_full": c.get("topic"),
+                        "started": _ist_day(at), "since_dt": at, "offer": None, "chat": c,
+                        "kind": "developer" if c.get("topic") and DEV_ROLE.search(c["topic"]) else "upwork"})
 
     # 2. the directory's "Pending Start" people who are not in Ops yet
     for dp in directory.get("people") or []:
@@ -667,16 +825,26 @@ def _joining(conn, t: date, now: datetime, directory: dict, at_hr: dict,
                     "role": j.get("role"), "role_full": j.get("role_full"), "posting_id": j.get("posting_id"),
                     "started": j.get("started"), "kind": j["kind"], "steps": steps, "steps_from": steps_from,
                     "done": sum(1 for s in steps if s["state"] == "done"), "total": len(steps),
-                    "gates": list(GATES_DEVELOPER) if j["kind"] == "developer" else []})
-    return {"people": out, "airtable": {"read": at_hr.get("read"), "error": at_hr.get("error"),
-                                        "read_at": at_hr.get("read_at"),
-                                        "onboarding_rows": len(at_rows),
-                                        "candidates": len(at_hr.get("candidates") or [])},
-            "sources": {"who": f"Upwork “accepted your offer” mails, the last {JOINING_DAYS} days;"
-                               " Payroll/employees.json at “Pending Start” and not in Ops yet;"
-                               " Airtable HR candidates at Offered/Accepted",
+                    "gates": list(GATES_DEVELOPER) if j["kind"] == "developer" else [],
+                    "chat": chat_view(j["chat"], now) if j.get("chat") else None})
+    # hired on his posts inside the chat window but no longer "joining": their
+    # chat still says who owes whom a reply
+    also = [chat_view(c, now) for c in chats if c["room_id"] not in used]
+    return {"people": out, "also": also,
+            "airtable": {"read": at_hr.get("read"), "error": at_hr.get("error"),
+                         "read_at": at_hr.get("read_at"),
+                         "onboarding_rows": len(at_rows),
+                         "candidates": len(at_hr.get("candidates") or [])},
+            "chats": {"rooms": len(chats), "days": hc.HIRE_DAYS, "wait_hours": hc.WAIT_HOURS,
+                      "read_at": _ist_stamp(max((_utc(c.get("last_read_at")) for c in chats
+                                                 if c.get("last_read_at")), default=None)),
+                      "waiting_on_you": sum(1 for c in chats if hc.waiting_on_him(c))},
+            "sources": {"who": f"Upwork “accepted your offer” mails and the Upwork chats, the last"
+                               f" {JOINING_DAYS} days; Payroll/employees.json at “Pending Start” and not"
+                               " in Ops yet; Airtable HR candidates at Offered/Accepted",
                         "steps": "Airtable HR › Onboarding Tasks when it has rows for the person;"
-                                 f" otherwise {CHECKLIST_SOURCE}, ticked from mail and Ops"}}
+                                 f" otherwise {CHECKLIST_SOURCE}, ticked from mail, the Upwork chat"
+                                 " and Ops"}}
 
 
 # ── open job posts ────────────────────────────────────────────────────────────
@@ -715,7 +883,8 @@ def _doc_posts(known_ids: set) -> List[dict]:
     return out
 
 
-def _posts(conn, ev: dict, now: datetime) -> dict:
+def _posts(conn, ev: dict, now: datetime, chats: Optional[List[dict]] = None) -> dict:
+    chats = chats or []
     if not _has_table(conn, "upwork_job_postings"):
         return {"available": False, "open": [], "closed": [], "docs": _doc_posts(set())}
     rows = [dict(r) for r in conn.execute(
@@ -737,9 +906,15 @@ def _posts(conn, ev: dict, now: datetime) -> dict:
             seen = _utc(a["last_seen_at"])
             name = " ".join((a["freelancer_name"] or "").split()) or "(no name)"
             first = _utc(a["first_seen_at"])
-            # hired = Upwork's own "<name> accepted your offer", after they applied here
+            # hired = Upwork's own "<name> accepted your offer", after they applied
+            # here — or the hire's chat on this very post (the mail can be missed)
             hire = next((o for o in ev["offers"] if o["name"].lower() == name.lower()
                          and (first is None or o["at"] >= first - timedelta(days=1))), None)
+            if hire is None:
+                c = next((c for c in chats if c.get("job_posting_id") == pid
+                          and (c.get("upwork_name") or "").lower() == name.lower()), None)
+                hat = (_utc(c.get("hired_at")) or _utc(c.get("hired_on"))) if c else None
+                hire = {"at": hat} if hat else None
             try:
                 labels = [x for x in json.loads(a["annotations_json"] or "[]")
                           if isinstance(x, str) and x in ("Recommended", "BestMatch", "Sponsored", "Read")]
@@ -779,6 +954,11 @@ def _posts(conn, ev: dict, now: datetime) -> dict:
             base["listed_now"] = sum(1 for a in apps if a["state"] == "listed")
             base["shortlisted_now"] = sum(1 for a in apps if a["state"] == "listed" and a["shortlisted"])
             base["hires"] = [{"name": a["name"], "on": a["hired_on"]} for a in apps if a["state"] == "hired"]
+            for c in chats:                    # a hire on this post the applicant rows do not carry
+                if c.get("job_posting_id") == r["id"] and not any(
+                        _same_person(h["name"], c.get("upwork_name") or c["person"]) for h in base["hires"]):
+                    base["hires"].append({"name": c.get("upwork_name") or c["person"],
+                                          "on": _ist_day(_utc(c.get("hired_at")) or _utc(c.get("hired_on")))})
             open_.append(base)
         else:
             closed.append(base)
@@ -851,13 +1031,14 @@ def team(db_path: Optional[Path] = None, today: Optional[str] = None, *,
         for tk in tasks:
             tk["_assignees"] = _assignees(tk)
         ev = _events(conn)
+        chats = _chats(conn, now)
         hours = _hours(conn, weeks, reg) if _has_table(conn, "hours_entries") else {}
         hours_as_of = None
         if _has_table(conn, "hours_entries"):
             r = conn.execute("SELECT MAX(updated_at) m FROM hours_entries WHERE source='ops'").fetchone()
             hours_as_of = r["m"] if r else None
-        joining = _joining(conn, t, now, directory, at_hr, ops_users, tasks, people, ev)
-        posts = _posts(conn, ev, now)
+        joining = _joining(conn, t, now, directory, at_hr, ops_users, tasks, people, ev, chats)
+        posts = _posts(conn, ev, now, chats)
     finally:
         conn.close()
 
@@ -998,13 +1179,14 @@ def _loose_ends(directory: dict, at_hr: dict, people: List[dict], ops_users: Dic
             notes.append({"text": f"{r['name']} has {r['open']['total']} open task(s) in Ops but no time"
                                   f" entries" + (f" under {r['email']}" if r.get("email") else "") + ".",
                           "source": "Ops tasks · Ops time"})
-    # 4. Upwork counts more hires than the acceptance mails the cockpit holds
+    # 4. Upwork counts more hires than the cockpit can name (offer mails + the chats)
     for p in posts.get("open") or []:
         seen = len(p.get("hires") or [])
         if p.get("hired") is not None and p["hired"] > seen:
             notes.append({"text": f"Upwork counts {p['hired']} hire(s) on “{_short_role(p['title'])}”;"
-                                  f" the cockpit has seen {seen} “accepted your offer” mail(s) for it.",
-                          "source": "Upwork job post · mail"})
+                                  f" the cockpit can name {seen} (“accepted your offer” mails and the"
+                                  " Upwork chats).",
+                          "source": "Upwork job post · mail · Upwork chat"})
     # 5. open work sitting with people the team list does not know
     if others:
         notes.append({"text": "Open Ops tasks also sit with "
