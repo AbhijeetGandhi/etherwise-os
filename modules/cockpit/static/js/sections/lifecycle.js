@@ -65,7 +65,8 @@ import { renderFunnel, drillRows as proposalDrill } from "./upwork_funnel.js";
 import { renderAnalysis } from "./pipeline.js";
 import { overviewView, upworkView, linkedinView, dealsView, winbackView } from "./sales_views.js";
 
-export const meta = { title: "Sales", hint: "where's the next client?" };
+// wide: channels side by side and the deals board — full screen, his word (5 Dec)
+export const meta = { title: "Sales", hint: "where's the next client?", wide: true };
 
 const STATE_KEY = "ew_cockpit_lifecycle_state";
 // the business views (2026-12-05). Their ids are FIXED: the ⌘K palette links

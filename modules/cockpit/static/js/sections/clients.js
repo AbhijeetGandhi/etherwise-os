@@ -42,7 +42,8 @@ import { openDossier } from "./knowledge.js";
 import { spark, barChart, money } from "../viz.js";
 import { railOf, txLink } from "./money_tx.js";
 
-export const meta = { title: "Clients", hint: "how is each account?" };
+// wide: the portfolio is a nine-column table — full screen, his word (5 Dec)
+export const meta = { title: "Clients", hint: "how is each account?", wide: true };
 
 const SORT_KEY = "ew_cockpit_clients_sort";
 const LEDGER_VIEW_KEY = "ew_cockpit_clients_ledger_view";

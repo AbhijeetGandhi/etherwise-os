@@ -83,7 +83,8 @@ import { bootToken } from "../app.js";           // raw-body upload needs the to
 import { txView, txLink, txStateFrom } from "./money_tx.js";
 import { owedView, owedBadge } from "./money_owed.js";
 
-export const meta = { title: "Money", hint: "every figure explains itself, to the cent" };
+// wide: Transactions and Owed to you are wide tables — full screen, his word (5 Dec)
+export const meta = { title: "Money", hint: "every figure explains itself, to the cent", wide: true };
 
 const FILTERS_KEY = "ew_cockpit_money_filters";
 
